@@ -14,6 +14,36 @@ public sealed class FullResolutionImageLoaderTests
 {
     private static readonly SemaphoreSlim SessionLock = new(1, 1);
 
+    [Fact]
+    public async Task LoadAsync_WithTiff_DoesNotWaitForAnotherImagesDecoder()
+    {
+        await DispatchAsync(async () =>
+        {
+            using PicaTemporaryDirectory directory = new();
+            string path = Path.Combine(directory.DirectoryPath, "pages.tiff");
+            TiffImageTestData.Create(path);
+            using BlockingImageDecoder blockedDecoder = new(BgraBitmapTestData.CreateBitmap());
+            FullResolutionImageLoader blockedLoader = new(new FixedImageDecoderResolver(blockedDecoder),
+                MultiFrameImageDecoderTestFactory.Create());
+            Task<DecodedImageContent> blockedLoad = blockedLoader.LoadAsync(new byte[] { 1, 2 }, "image.png", CancellationToken.None);
+            await blockedDecoder.OperationStarted;
+
+            try
+            {
+                using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+                using DecodedImageContent content = await CreateLoader().LoadAsync(path, timeout.Token);
+
+                content.Groups[0].GetRequiredImage().FrameCount.Should().Be(2);
+                blockedLoad.IsCompleted.Should().BeFalse();
+            }
+            finally
+            {
+                blockedDecoder.Release();
+                using DecodedImageContent content = await blockedLoad;
+            }
+        });
+    }
+
     [Theory]
     [InlineData(24, false, 0x00)]
     [InlineData(24, false, 0x30)]

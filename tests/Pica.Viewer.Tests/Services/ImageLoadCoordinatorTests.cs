@@ -150,6 +150,67 @@ public sealed class ImageLoadCoordinatorTests
     }
 
     [Fact]
+    public async Task Start_WhilePreviewWaitsForRender_DecodesFullResolutionInParallel()
+    {
+        await DispatchAsync(async () =>
+        {
+            using PicaTemporaryDirectory directory = new();
+            string path = await CreateImageAsync(directory.DirectoryPath);
+            PicaImageItem item = new(ItemId, path, "image.png");
+            ImageViewerSession session = CreateSession(item);
+            using RecordingImageLoadPresentationSink sink = new();
+            TaskCompletionSource frameReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            RecordingViewerRenderFrameAwaiter frameAwaiter = new() { FrameReady = frameReady.Task };
+            ControlledFullResolutionImageLoader loader = new(new[] { path });
+            using ImageLoadCoordinator coordinator = CreateCoordinator(session, sink, frameAwaiter,
+                new ImagePreviewLoader(new ImageFormatRegistry(), NullLogger<ImagePreviewLoader>.Instance),
+                loader, new AvaloniaViewerUiDispatcher(), true);
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+
+            coordinator.Start();
+            await loader.WaitUntilStartedAsync(path, timeout.Token);
+            sink.PreviewCount.Should().Be(1);
+            sink.FullResolutionCount.Should().Be(0);
+            loader.Complete(path, BgraBitmapTestData.CreateBitmap());
+            frameReady.SetResult();
+            bool ready = await coordinator.WaitForFullResolutionAsync(timeout.Token);
+
+            ready.Should().BeTrue();
+            sink.FullResolutionCount.Should().Be(1);
+        });
+    }
+
+    [Fact]
+    public async Task DisposeAsync_WhilePreviewWaitsForRender_ReleasesConcurrentDecodeResult()
+    {
+        await DispatchAsync(async () =>
+        {
+            using PicaTemporaryDirectory directory = new();
+            string path = await CreateImageAsync(directory.DirectoryPath);
+            PicaImageItem item = new(ItemId, path, "image.png");
+            ImageViewerSession session = CreateSession(item);
+            using RecordingImageLoadPresentationSink sink = new();
+            TaskCompletionSource frameReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            RecordingViewerRenderFrameAwaiter frameAwaiter = new() { FrameReady = frameReady.Task };
+            ControlledFullResolutionImageLoader loader = new(new[] { path });
+            using ImageLoadCoordinator coordinator = CreateCoordinator(session, sink, frameAwaiter,
+                new ImagePreviewLoader(new ImageFormatRegistry(), NullLogger<ImagePreviewLoader>.Instance),
+                loader, new AvaloniaViewerUiDispatcher(), true);
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+            coordinator.Start();
+            await loader.WaitUntilStartedAsync(path, timeout.Token);
+
+            Task disposal = coordinator.DisposeAsync(timeout.Token);
+            TrackingBitmap bitmap = new(path);
+            loader.Complete(path, bitmap);
+            await disposal;
+
+            bitmap.IsDisposed.Should().BeTrue();
+            sink.FullResolutionCount.Should().Be(0);
+        });
+    }
+
+    [Fact]
     public async Task Start_WithMissingImage_LeavesFullResolutionUnavailable()
     {
         await DispatchAsync(async () =>

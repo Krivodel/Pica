@@ -49,6 +49,17 @@ internal sealed class MagickMultiFrameImageDecoder :
                 return DecodedImage.CreateSingle(bitmap);
             }
 
+            if (images[0].Format is MagickFormat.Tif or MagickFormat.Tiff
+                && decoderSelection.FramePresentationMode == ImageFramePresentationModes.ManualNavigation)
+            {
+                sourceStream.Position = initialPosition;
+                TiffProgressiveImageFrameReader reader = new(sourceStream, images.Count, ct);
+
+                return ProgressiveImageDecoder.Decode(reader,
+                    ImageFramePresentationModes.ManualNavigation,
+                    ImageAnimationBufferingPolicy.ManualNavigation, ct);
+            }
+
             images.Clear();
             sourceStream.Position = initialPosition;
         }

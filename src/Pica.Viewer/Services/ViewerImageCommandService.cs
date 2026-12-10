@@ -189,7 +189,21 @@ internal sealed class ViewerImageCommandService :
             return;
         }
 
-        if ((channel is null) && _presentation.IsCurrentImageFileBacked)
+        bool requiresDisplayedImage = _imageOperations.RequiresDisplayedImage(action, item);
+
+        if (requiresDisplayedImage && channel is null)
+        {
+            int selectedFrameIndex = _session.SelectedFrameIndex;
+            await _presentationReadiness.WaitAsync(ct).ConfigureAwait(false);
+
+            if (!_presentationReadiness.IsReady || _presentation.CurrentItem?.Id != item.Id
+                || _session.SelectedFrameIndex != selectedFrameIndex)
+            {
+                return;
+            }
+        }
+
+        if ((channel is null) && _presentation.IsCurrentImageFileBacked && !requiresDisplayedImage)
         {
             await _imageOperations
                 .DispatchCurrentAsync(action, item, ct)

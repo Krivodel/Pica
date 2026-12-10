@@ -206,22 +206,15 @@ internal sealed class FullResolutionImageLoader :
         ImageDecoderSelection decoderSelection,
         CancellationToken ct)
     {
-        return await RunDecodeLockedAsync(
-                () =>
-                {
-                    using MemoryStream stream = new(
-                        data,
-                        0,
-                        data.Length,
-                        writable: false,
-                        publiclyVisible: true);
+        DecodedImage Decode()
+        {
+            using MemoryStream stream = new(data, 0, data.Length, writable: false, publiclyVisible: true);
+            return _multiFrameImageDecoder.Decode(stream, decoderSelection, ct);
+        }
 
-                    return _multiFrameImageDecoder.Decode(
-                        stream,
-                        decoderSelection,
-                        ct);
-                },
-                ct).ConfigureAwait(false);
+        return decoderSelection.MultiFrameReadFormat is MagickFormat.Tif or MagickFormat.Tiff
+            ? await Task.Run(Decode, ct).ConfigureAwait(false)
+            : await RunDecodeLockedAsync(Decode, ct).ConfigureAwait(false);
     }
 
     private async Task<DecodedImage> DecodeStillImagesAsync(

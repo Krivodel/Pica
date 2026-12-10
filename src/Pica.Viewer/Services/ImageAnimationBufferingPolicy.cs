@@ -2,6 +2,8 @@ namespace Pica.Viewer.Services;
 
 internal sealed record ImageAnimationBufferingPolicy
 {
+    internal static ImageAnimationBufferingPolicy ManualNavigation { get; } =
+        new(1, 1);
     internal static ImageAnimationBufferingPolicy Lightweight { get; } =
         new(2);
     internal static ImageAnimationBufferingPolicy WebP { get; } =
@@ -16,7 +18,8 @@ internal sealed record ImageAnimationBufferingPolicy
         2;
 
     private ImageAnimationBufferingPolicy(
-        int playbackStartFrameCount)
+        int playbackStartFrameCount,
+        int initialSynchronousFrameCount = DefaultInitialSynchronousFrameCount)
     {
         if (playbackStartFrameCount <= 0)
         {
@@ -26,8 +29,8 @@ internal sealed record ImageAnimationBufferingPolicy
                 "The playback start frame count must be positive.");
         }
 
-        InitialSynchronousFrameCount =
-            DefaultInitialSynchronousFrameCount;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialSynchronousFrameCount);
+        InitialSynchronousFrameCount = initialSynchronousFrameCount;
         PlaybackStartFrameCount =
             playbackStartFrameCount;
     }

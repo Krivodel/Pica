@@ -127,7 +127,15 @@ internal sealed class MagickImageDecoder : IImageDecoder
 
     private MagickReadSettings CreateReadSettings()
     {
-        return new MagickReadSettings { Format = _readFormat };
+        MagickReadSettings settings = new() { Format = _readFormat };
+
+        if (_readFormat is MagickFormat.Tif or MagickFormat.Tiff)
+        {
+            settings.FrameIndex = 0;
+            settings.FrameCount = 1;
+        }
+
+        return settings;
     }
 
     private MagickImage ReadImage(

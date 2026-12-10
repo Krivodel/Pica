@@ -218,6 +218,7 @@ internal sealed class DecodedImage : IDisposable
         PreferredInitialFrameIndex = 0;
         PlaybackStartFrameCount = playbackStartFrameCount;
         FramePresentationMode = framePresentationMode;
+        _usesBoundedFrameCache = framePresentationMode == ImageFramePresentationModes.ManualNavigation;
         FrameNumbering = ImageFrameNumbering.Forward;
         AnimationIterations = animationIterations;
         AnimationTimeline = new ImageAnimationTimeline(
@@ -475,6 +476,21 @@ internal sealed class DecodedImage : IDisposable
                 return null;
             }
 
+            if (FramePresentationMode == ImageFramePresentationModes.ManualNavigation)
+            {
+                int[] candidates = [_playbackFrameIndex, _playbackFrameIndex + 1, _playbackFrameIndex - 1];
+
+                foreach (int candidate in candidates)
+                {
+                    if (candidate >= 0 && candidate < _frames.Length && _frames[candidate] is null)
+                    {
+                        return candidate;
+                    }
+                }
+
+                return null;
+            }
+
             for (int distance = 0;
                 distance < PlaybackStartFrameCount;
                 distance++)
@@ -576,6 +592,11 @@ internal sealed class DecodedImage : IDisposable
         if (!_usesBoundedFrameCache)
         {
             return true;
+        }
+
+        if (FramePresentationMode == ImageFramePresentationModes.ManualNavigation)
+        {
+            return Math.Abs(frameIndex - _playbackFrameIndex) <= 1;
         }
 
         if (frameIndex == PreferredInitialFrameIndex)

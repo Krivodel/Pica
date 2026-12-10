@@ -12,6 +12,7 @@ internal sealed class RecordingViewerActionDispatcher : IViewerActionDispatcher
     internal int DerivedImageDispatchCount { get; private set; }
     internal int BitmapDispatchCount { get; private set; }
     internal bool AcceptBitmapWithoutEncoding { get; set; }
+    internal bool UseDisplayedImage { get; set; }
     internal Func<PicaActionDefinition, PicaImageItem, string>?
         DisplayNameResolver { get; set; }
     internal string? LastFileName { get; private set; }
@@ -26,6 +27,11 @@ internal sealed class RecordingViewerActionDispatcher : IViewerActionDispatcher
 
         return DisplayNameResolver?.Invoke(action, item)
             ?? action.DisplayName;
+    }
+
+    public bool RequiresDisplayedImage(PicaActionDefinition action, PicaImageItem item)
+    {
+        return UseDisplayedImage;
     }
 
     public bool CanDispatchBitmapWithoutEncoding(

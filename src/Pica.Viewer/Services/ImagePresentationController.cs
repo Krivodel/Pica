@@ -545,6 +545,8 @@ internal sealed class ImagePresentationController :
     {
         return IsFullResolutionReady
             && (DisplayedBitmap is not null)
+            && (_decodedImage?.FramePresentationMode != ImageFramePresentationModes.ManualNavigation
+                || object.ReferenceEquals(SourceBitmap, GetCurrentFrame()?.Bitmap))
             && object.Equals(
                 DisplayedChannel,
                 expectedChannel);
@@ -921,6 +923,11 @@ internal sealed class ImagePresentationController :
         image.SetPlaybackFrameIndex(
             _session.SelectedFrameIndex);
         DecodedImageFrame? frame = GetCurrentFrame();
+
+        if (image.FramePresentationMode == ImageFramePresentationModes.ManualNavigation)
+        {
+            _session.SetAnimationBuffering(frame is null);
+        }
 
         if (frame is null)
         {

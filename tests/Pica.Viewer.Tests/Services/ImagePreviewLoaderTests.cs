@@ -205,7 +205,7 @@ public sealed class ImagePreviewLoaderTests
     }
 
     [Fact]
-    public async Task FullResolutionLoadAsync_WithMultiPageTiffSource_DecodesAllPages()
+    public async Task FullResolutionLoadAsync_WithMultiPageTiffSource_LoadsPagesOnDemand()
     {
         await DispatchAsync(async () =>
         {
@@ -224,6 +224,9 @@ public sealed class ImagePreviewLoaderTests
             DecodedImage image = content.Groups[
                 content.InitialGroupIndex].GetRequiredImage();
 
+            image.FrameCount.Should().Be(2);
+            image.SetPlaybackFrameIndex(1);
+            await DecodedImageTestWaiter.WaitForFrameAsync(image, 1);
             image.Frames.Should().HaveCount(2);
             image.Frames[0].Bitmap.PixelSize.Should().Be(
                 new PixelSize(TiffImageTestData.Width, TiffImageTestData.Height));

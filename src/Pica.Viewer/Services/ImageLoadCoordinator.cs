@@ -486,6 +486,8 @@ internal sealed class ImageLoadCoordinator :
             _previewPrefetcher.Take(fullPath);
         DecodedImageContent? fullResolutionContent = null;
         bool isPreviewOwnershipTransferred = false;
+        Task<DecodedImageContent>? fullResolutionTask = null;
+        bool isFullResolutionTaskConsumed = false;
 
         try
         {
@@ -518,12 +520,13 @@ internal sealed class ImageLoadCoordinator :
                 }
 
                 isPreviewOwnershipTransferred = true;
+                fullResolutionTask = _fullResolutionImageLoader.LoadAsync(fullPath, ct);
                 await WaitForNextRenderFrameAsync(ct)
                     .ConfigureAwait(false);
             }
 
-            fullResolutionContent = await _fullResolutionImageLoader
-                .LoadAsync(fullPath, ct)
+            isFullResolutionTaskConsumed = true;
+            fullResolutionContent = await (fullResolutionTask ?? _fullResolutionImageLoader.LoadAsync(fullPath, ct))
                 .ConfigureAwait(false);
 
             DecodedImageContent loadedContent =
@@ -586,6 +589,21 @@ internal sealed class ImageLoadCoordinator :
         }
         finally
         {
+            if (fullResolutionTask is not null && !isFullResolutionTaskConsumed)
+            {
+                try
+                {
+                    fullResolutionContent = await fullResolutionTask.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                }
+                catch (Exception exception)
+                {
+                    LogFullResolutionImageLoadFailure(exception, item);
+                }
+            }
+
             if (!isPreviewOwnershipTransferred)
             {
                 preview?.Bitmap.Dispose();

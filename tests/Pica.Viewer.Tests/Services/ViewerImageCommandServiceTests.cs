@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Media.Imaging;
+using SkiaSharp;
 using FluentAssertions;
 using Xunit;
 
@@ -14,9 +16,65 @@ public sealed class ViewerImageCommandServiceTests
 {
     private static readonly SemaphoreSlim SessionLock = new(1, 1);
 
+    [Fact]
+    public async Task DispatchCurrentAsync_WithSelectedTiffPage_DispatchesOnlyDisplayedPage()
+    {
+        await HeadlessTestSessionDispatcher.DispatchAsync(typeof(ViewerImageCommandServiceTests), SessionLock, async () =>
+        {
+            Bitmap first = BgraBitmapTestData.CreateBitmap();
+            using SKBitmap pixels = new(1, 4, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+            pixels.Erase(new SKColor(20, 40, 60, 77));
+            using SKPixmap pixmap = pixels.PeekPixels();
+            using SKData encoded = pixmap.Encode(SKEncodedImageFormat.Png, 100)
+                ?? throw new InvalidOperationException("The test page must encode.");
+            using Stream source = encoded.AsStream();
+            Bitmap second = new(source);
+            DecodedImage image = new(new[]
+            {
+                new DecodedImageFrame(first, TimeSpan.Zero),
+                new DecodedImageFrame(second, TimeSpan.Zero)
+            }, ImageFramePresentationModes.ManualNavigation, 0, 1);
+            PicaImageItem item = new(Guid.Parse("11111111-1111-1111-1111-111111111111"), "image.tiff", "image.tiff");
+            using ViewerImageCommandTestContext context = await ViewerImageCommandTestContext.CreateAsync(
+                sourceItem: item, decodedImage: image);
+            context.Session.SelectMainImageModeCommand.Execute(null);
+            context.ActionDispatcher.UseDisplayedImage = true;
+            PicaActionDefinition action = new("attach", "Attach", "M0,0", 0d, PicaActionTargets.CurrentImage, 0);
+
+            await context.CommandService.DispatchCurrentAsync(action, CancellationToken.None);
+
+            context.ActionDispatcher.CurrentImageDispatchCount.Should().Be(0);
+            context.ActionDispatcher.DerivedImageDispatchCount.Should().Be(1);
+            using SKBitmap attached = SKBitmap.Decode(context.ActionDispatcher.LastPngContent);
+            attached.Width.Should().Be(1);
+            attached.Height.Should().Be(4);
+            attached.GetPixel(0, 0).Alpha.Should().Be(77);
+        });
+    }
+
     public static AppBuilder BuildAvaloniaApp()
     {
         return SkiaViewerTestSession.BuildAvaloniaApp();
+    }
+
+    [Fact]
+    public async Task DispatchCurrentAsync_WhenDisplayedImageIsNotReady_DoesNotAttachPreview()
+    {
+        await HeadlessTestSessionDispatcher.DispatchAsync(typeof(ViewerImageCommandServiceTests), SessionLock, async () =>
+        {
+            using ViewerImageCommandTestContext context = await ViewerImageCommandTestContext.CreateAsync();
+            context.Session.SelectMainImageModeCommand.Execute(null);
+            context.ActionDispatcher.UseDisplayedImage = true;
+            context.ActionDispatcher.AcceptBitmapWithoutEncoding = true;
+            context.Readiness.IsReady = false;
+            PicaActionDefinition action = new("attach", "Attach", "M0,0", 0d, PicaActionTargets.CurrentImage, 0);
+
+            await context.CommandService.DispatchCurrentAsync(action, CancellationToken.None);
+
+            context.ActionDispatcher.CurrentImageDispatchCount.Should().Be(0);
+            context.ActionDispatcher.BitmapDispatchCount.Should().Be(0);
+            context.ActionDispatcher.DerivedImageDispatchCount.Should().Be(0);
+        });
     }
 
     [Fact]
@@ -35,6 +93,29 @@ public sealed class ViewerImageCommandServiceTests
                 context.ClipboardWriter.LastPreparedImage.Should().BeOfType<PreparedClipboardImage>();
                 context.ClipboardWriter.FileCount.Should().Be(0);
             });
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DispatchCurrentAsync_WithFileImage_UsesRequestedContentSource(bool useDisplayedImage, bool acceptBitmap)
+    {
+        await HeadlessTestSessionDispatcher.DispatchAsync(typeof(ViewerImageCommandServiceTests), SessionLock, async () =>
+        {
+            using ViewerImageCommandTestContext context = await ViewerImageCommandTestContext.CreateAsync();
+            context.Session.SelectMainImageModeCommand.Execute(null);
+            context.ActionDispatcher.UseDisplayedImage = useDisplayedImage;
+            context.ActionDispatcher.AcceptBitmapWithoutEncoding = acceptBitmap;
+            PicaActionDefinition action = new("attach", "Attach", "M0,0", 0d, PicaActionTargets.CurrentImage, 0);
+
+            await context.CommandService.DispatchCurrentAsync(action, CancellationToken.None);
+
+            context.ActionDispatcher.CurrentImageDispatchCount.Should().Be(useDisplayedImage ? 0 : 1);
+            context.ActionDispatcher.BitmapDispatchCount.Should().Be(useDisplayedImage && acceptBitmap ? 1 : 0);
+            context.ActionDispatcher.DerivedImageDispatchCount.Should().Be(useDisplayedImage && !acceptBitmap ? 1 : 0);
+        });
     }
 
     [Fact]

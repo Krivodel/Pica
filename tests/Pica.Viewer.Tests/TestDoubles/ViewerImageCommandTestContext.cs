@@ -49,7 +49,8 @@ internal sealed class ViewerImageCommandTestContext : IDisposable
     internal static async Task<ViewerImageCommandTestContext> CreateAsync(
         IStorageProvider? storageProvider = null,
         bool isFileBacked = true,
-        PicaImageItem? sourceItem = null)
+        PicaImageItem? sourceItem = null,
+        DecodedImage? decodedImage = null)
     {
         Guid itemId =
             Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -68,12 +69,15 @@ internal sealed class ViewerImageCommandTestContext : IDisposable
             channelLoader,
             new AvaloniaViewerUiDispatcher(),
             NullLogger<ImagePresentationController>.Instance);
-        Bitmap sourceBitmap = BgraBitmapTestData.CreateBitmap();
-        presentation.ReplaceFullResolutionBitmap(
-            item,
-            sourceBitmap,
-            isFileBacked: isFileBacked,
-            hasAlpha: false);
+        if (decodedImage is null)
+        {
+            Bitmap sourceBitmap = BgraBitmapTestData.CreateBitmap();
+            presentation.ReplaceFullResolutionBitmap(item, sourceBitmap, isFileBacked: isFileBacked, hasAlpha: false);
+        }
+        else
+        {
+            presentation.ReplaceFullResolutionImage(item, decodedImage);
+        }
         RecordingViewerClipboardWriter clipboardWriter = new();
         RecordingViewerActionDispatcher actionDispatcher = new();
         ViewerWindowPlatformContext platformContext = new(

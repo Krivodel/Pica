@@ -9,6 +9,7 @@ internal sealed class RecordingViewerRenderFrameAwaiter :
 {
     internal int WaitCount { get; private set; }
     internal bool WaitHasUiThreadAccess { get; private set; }
+    internal Task FrameReady { get; set; } = Task.CompletedTask;
 
     public Task WaitAsync(CancellationToken ct)
     {
@@ -16,6 +17,6 @@ internal sealed class RecordingViewerRenderFrameAwaiter :
         WaitCount++;
         WaitHasUiThreadAccess = Dispatcher.UIThread.CheckAccess();
 
-        return Task.CompletedTask;
+        return FrameReady.WaitAsync(ct);
     }
 }

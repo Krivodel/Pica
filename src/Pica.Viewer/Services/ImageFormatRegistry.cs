@@ -6,6 +6,7 @@ public sealed class ImageFormatRegistry : IImageFormatRegistry, IImageDecoderRes
 {
     private static readonly IImageDecoder DefaultDecoder = new AvaloniaBitmapDecoder();
     private static readonly IImageDecoder MagickDecoder = new MagickImageDecoder();
+    private static readonly IImageDecoder TiffDecoder = new MagickImageDecoder(MagickFormat.Tiff);
     private static readonly IImageDecoder TgaDecoder = new MagickImageDecoder(MagickFormat.Tga);
     private static readonly IImageDecoder IcoDecoder = new IcoImageDecoder();
     private static readonly IReadOnlyDictionary<string, ImageFormatDefinition> FormatsByExtension =
@@ -114,12 +115,14 @@ public sealed class ImageFormatRegistry : IImageFormatRegistry, IImageDecoderRes
                         .DependentFrameSequence),
             [PicaImageFormats.TifExtension] = new(
                 PicaImageFormats.TiffContentType,
-                MagickDecoder,
-                ImageFramePresentationModes.ManualNavigation),
+                TiffDecoder,
+                ImageFramePresentationModes.ManualNavigation,
+                MultiFrameReadFormat: MagickFormat.Tiff),
             [PicaImageFormats.TiffExtension] = new(
                 PicaImageFormats.TiffContentType,
-                MagickDecoder,
-                ImageFramePresentationModes.ManualNavigation)
+                TiffDecoder,
+                ImageFramePresentationModes.ManualNavigation,
+                MultiFrameReadFormat: MagickFormat.Tiff)
         };
 
     private static readonly IReadOnlyList<string> WritableExtensions =

@@ -59,6 +59,11 @@ internal sealed class ViewerImageOperations
             .ConfigureAwait(false);
     }
 
+    internal bool RequiresDisplayedImage(PicaActionDefinition action, PicaImageItem item)
+    {
+        return _actionDispatcher.RequiresDisplayedImage(action, item);
+    }
+
     internal async Task DispatchCurrentAsync(
         PicaActionDefinition action,
         PicaImageItem item,

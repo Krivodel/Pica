@@ -78,6 +78,28 @@ internal sealed class ImagePreviewLoader : IImagePreviewLoader
         IImageDecoder decoder = _decoderResolver
             .Resolve(sourcePath)
             .Decoder;
+
+        string? existingPreviewPath = GetExistingPreviewPath(item);
+
+        if (existingPreviewPath is not null && !IsoBmffMixedContentSupport.IsSupportedFile(sourcePath))
+        {
+            PixelSize sourcePixelSize;
+
+            using (FileStream sourceFile = File.OpenRead(sourcePath))
+            {
+                sourcePixelSize = decoder.ReadPixelSize(sourceFile, ct);
+            }
+
+            DecodedImagePreview? prebuilt = TryDecodePreviewFile(existingPreviewPath, sourcePixelSize, ct);
+
+            if (prebuilt is not null)
+            {
+                return prebuilt;
+            }
+
+            existingPreviewPath = null;
+        }
+
         byte[] sourceData = File.ReadAllBytes(sourcePath);
         ct.ThrowIfCancellationRequested();
 
@@ -99,27 +121,45 @@ internal sealed class ImagePreviewLoader : IImagePreviewLoader
         using MemoryStream sourceStream = new(
             sourceData,
             writable: false);
+
+        return LoadSourcePreview(decoder, sourceStream, existingPreviewPath, ct);
+    }
+
+    private DecodedImagePreview LoadSourcePreview(
+        IImageDecoder decoder, Stream sourceStream, string? existingPreviewPath, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         PixelSize sourcePixelSize = decoder.ReadPixelSize(sourceStream, ct);
         sourceStream.Position = 0;
-        string? existingPreviewPath = GetExistingPreviewPath(item);
 
         if (existingPreviewPath is not null)
         {
-            try
+            DecodedImagePreview? prebuilt = TryDecodePreviewFile(existingPreviewPath, sourcePixelSize, ct);
+
+            if (prebuilt is not null)
             {
-                return DecodePreviewFile(existingPreviewPath, sourcePixelSize, ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to use the prebuilt image thumbnail.");
+                return prebuilt;
             }
         }
 
         return DecodeSourcePreview(decoder, sourceStream, sourcePixelSize, ct);
+    }
+
+    private DecodedImagePreview? TryDecodePreviewFile(string path, PixelSize sourcePixelSize, CancellationToken ct)
+    {
+        try
+        {
+            return DecodePreviewFile(path, sourcePixelSize, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Failed to use the prebuilt image thumbnail.");
+            return null;
+        }
     }
 
     private DecodedImagePreview? TryDecodeInitialStillImagePreview(
@@ -151,23 +191,11 @@ internal sealed class ImagePreviewLoader : IImagePreviewLoader
 
             if (existingPreviewPath is not null)
             {
-                try
+                DecodedImagePreview? prebuilt = TryDecodePreviewFile(existingPreviewPath, sourcePixelSize, ct);
+
+                if (prebuilt is not null)
                 {
-                    return DecodePreviewFile(
-                        existingPreviewPath,
-                        sourcePixelSize,
-                        ct);
-                }
-                catch (OperationCanceledException)
-                    when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(
-                        ex,
-                        "Failed to use the prebuilt image thumbnail.");
+                    return prebuilt;
                 }
             }
 
