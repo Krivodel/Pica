@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using FluentAssertions;
+using SkiaSharp;
 using Xunit;
 
 using Pica.Protocol;
@@ -57,8 +58,73 @@ public sealed class WindowsClipboardDibCodecTests
             {
                 ((int)decoded.BgraPixels[channel]).Should().BeInRange(pixels[channel] - 1, pixels[channel] + 1);
             }
-            BinaryPrimitives.ReadInt32LittleEndian(bmp.AsSpan(10, 4)).Should().Be(14 + WindowsDibBuilder.V5HeaderSize);
+            BinaryPrimitives.ReadInt32LittleEndian(bmp.AsSpan(10, 4)).Should().Be(14 + WindowsDibHeader.V5Size);
         });
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public void CreateBitmapFile_WithUncompressedV5_RespectsExplicitAlphaAndRowOrder(
+        bool hasAlphaMask, bool hasRgbMasks, bool topDown)
+    {
+        const int Width = 3;
+        const int Height = 2;
+        const int BytesPerPixel = 4;
+        byte[] pixels = new byte[]
+        {
+            0, 0, 255, 128, 0, 255, 0, 255, 255, 0, 0, 0,
+            255, 0, 255, 255, 0, 255, 255, 128, 255, 255, 0, 255
+        };
+        PreparedBitmapPixels prepared = new(new ImageDimensions(Width, Height), Width * BytesPerPixel, pixels, AlphaFormat.Unpremul);
+        byte[] dib = WindowsDibBuilder.BuildV5(prepared);
+        BinaryPrimitives.WriteUInt32LittleEndian(dib.AsSpan(16, 4), 0);
+
+        if (!hasAlphaMask)
+        {
+            dib.AsSpan(52, 4).Clear();
+        }
+
+        if (!hasRgbMasks)
+        {
+            dib.AsSpan(40, 12).Clear();
+        }
+
+        if (topDown)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(dib.AsSpan(8, 4), -Height);
+        }
+
+        byte[] originalDib = dib.ToArray();
+
+        byte[] bitmapFile = WindowsClipboardDibCodec.CreateBitmapFile(dib);
+        using SKBitmap decoded = SKBitmap.Decode(bitmapFile)
+            ?? throw new InvalidDataException("The clipboard DIB could not be decoded.");
+
+        dib.Should().Equal(originalDib);
+        decoded.Width.Should().Be(Width);
+        decoded.Height.Should().Be(Height);
+
+        for (int y = 0; y < Height; y++)
+        {
+            int sourceY = topDown ? Height - y - 1 : y;
+
+            for (int x = 0; x < Width; x++)
+            {
+                int offset = (sourceY * Width + x) * BytesPerPixel;
+                byte alpha = hasAlphaMask ? pixels[offset + 3] : byte.MaxValue;
+                SKColor expected = alpha == 0
+                    ? new SKColor(0, 0, 0, 0)
+                    : new SKColor(pixels[offset + 2], pixels[offset + 1], pixels[offset], alpha);
+                decoded.GetPixel(x, y).Should().Be(expected);
+            }
+        }
     }
 
     [Fact]

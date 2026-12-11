@@ -6,31 +6,23 @@ namespace Pica.Viewer.Services;
 
 internal static class WindowsDibBuilder
 {
-    internal const int HeaderSize = 40;
-    internal const int V5HeaderSize = 124;
-
     private const int BytesPerPixel = 4;
-    private const uint BitFieldsCompression = 3;
-    private const uint RedMask = 0x00FF0000;
-    private const uint GreenMask = 0x0000FF00;
-    private const uint BlueMask = 0x000000FF;
-    private const uint AlphaMask = 0xFF000000;
     private const uint SrgbColorSpace = 0x73524742;
     private const uint ImagesRenderingIntent = 4;
 
     public static byte[] Build(PreparedBitmapPixels image)
     {
-        return Build(image, HeaderSize);
+        return Build(image, WindowsDibHeader.InfoSize);
     }
 
     public static byte[] BuildV5(PreparedBitmapPixels image)
     {
-        return Build(image, V5HeaderSize);
+        return Build(image, WindowsDibHeader.V5Size);
     }
 
     public static byte[] BuildLegacyV5(PreparedBitmapPixels image)
     {
-        return Build(image, V5HeaderSize, ClipboardImageCopyMode.Legacy);
+        return Build(image, WindowsDibHeader.V5Size, ClipboardImageCopyMode.Legacy);
     }
 
     private static byte[] Build(PreparedBitmapPixels image, int headerSize,
@@ -61,15 +53,16 @@ internal static class WindowsDibBuilder
             mode == ClipboardImageCopyMode.Legacy ? -height : height);
         BinaryPrimitives.WriteUInt16LittleEndian(header[12..14], 1);
         BinaryPrimitives.WriteUInt16LittleEndian(header[14..16], 32);
-        BinaryPrimitives.WriteUInt32LittleEndian(header[16..20], headerSize == V5HeaderSize ? BitFieldsCompression : 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(header[16..20],
+            mode == ClipboardImageCopyMode.Legacy ? WindowsDibHeader.BitFieldsCompression : 0);
         BinaryPrimitives.WriteUInt32LittleEndian(header[20..24], (uint)imageSize);
 
-        if (headerSize == V5HeaderSize)
+        if (headerSize == WindowsDibHeader.V5Size)
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(header[40..44], RedMask);
-            BinaryPrimitives.WriteUInt32LittleEndian(header[44..48], GreenMask);
-            BinaryPrimitives.WriteUInt32LittleEndian(header[48..52], BlueMask);
-            BinaryPrimitives.WriteUInt32LittleEndian(header[52..56], AlphaMask);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[40..44], WindowsDibHeader.RedMask);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[44..48], WindowsDibHeader.GreenMask);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[48..52], WindowsDibHeader.BlueMask);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[52..56], WindowsDibHeader.AlphaMask);
             BinaryPrimitives.WriteUInt32LittleEndian(header[56..60], SrgbColorSpace);
             BinaryPrimitives.WriteUInt32LittleEndian(header[108..112], ImagesRenderingIntent);
         }

@@ -14,6 +14,7 @@ public sealed class WindowsClipboardContentTests
 {
     [Theory]
     [InlineData(true, false)]
+    [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(false, true)]
     public async Task PrepareContentAsync_WithCopyMode_PreservesTheCorrespondingClipboardRepresentations(
@@ -34,11 +35,13 @@ public sealed class WindowsClipboardContentTests
 
         BinaryPrimitives.ReadInt32LittleEndian(v5.AsSpan(8, 4))
             .Should().Be(mode == ClipboardImageCopyMode.Legacy ? -2 : 2);
+        BinaryPrimitives.ReadUInt32LittleEndian(v5.AsSpan(16, 4))
+            .Should().Be(mode == ClipboardImageCopyMode.Legacy ? 3u : 0u);
 
         if (mode == ClipboardImageCopyMode.Legacy)
         {
             dib.Should().BeNull();
-            v5.AsSpan(WindowsDibBuilder.V5HeaderSize).ToArray().Should().Equal(image.BgraPixels);
+            v5.AsSpan(WindowsDibHeader.V5Size).ToArray().Should().Equal(image.BgraPixels);
 
             if (alreadyEncoded)
             {
@@ -57,13 +60,17 @@ public sealed class WindowsClipboardContentTests
     }
 
     [Theory]
-    [InlineData(false, 1, 0)]
-    [InlineData(false, 7, 0)]
-    [InlineData(false, 17, 8)]
-    [InlineData(true, 1, 0)]
-    [InlineData(true, 7, 8)]
-    [InlineData(true, 257, 16)]
-    public void Build_WithOddWidthAndPaddedSourceRows_PreservesEveryPixelThroughAnIndependentDecoder(bool useV5, int width, int padding)
+    [InlineData(false, false, 1, 0)]
+    [InlineData(false, false, 7, 0)]
+    [InlineData(false, false, 17, 8)]
+    [InlineData(true, false, 1, 0)]
+    [InlineData(true, false, 7, 8)]
+    [InlineData(true, false, 257, 16)]
+    [InlineData(true, true, 1, 0)]
+    [InlineData(true, true, 7, 8)]
+    [InlineData(true, true, 257, 16)]
+    public void Build_WithOddWidthAndPaddedSourceRows_PreservesEveryPixelThroughAnIndependentDecoder(
+        bool useV5, bool readerExpectsExternalMasks, int width, int padding)
     {
         const int Height = 5;
         const int BytesPerPixel = 4;
@@ -85,12 +92,21 @@ public sealed class WindowsClipboardContentTests
         PreparedBitmapPixels bitmap = new(new ImageDimensions(width, Height), rowBytes, source, AlphaFormat.Unpremul);
 
         byte[] dib = useV5 ? WindowsDibBuilder.BuildV5(bitmap) : WindowsDibBuilder.Build(bitmap);
-        using SKBitmap decoded = SKBitmap.Decode(WindowsClipboardDibCodec.CreateBitmapFile(dib))
+        byte[] bitmapFile = WindowsClipboardDibCodec.CreateBitmapFile(dib);
+
+        if (readerExpectsExternalMasks
+            && BinaryPrimitives.ReadUInt32LittleEndian(dib.AsSpan(16, 4)) == WindowsDibHeader.BitFieldsCompression)
+        {
+            uint offset = BinaryPrimitives.ReadUInt32LittleEndian(bitmapFile.AsSpan(10, 4));
+            BinaryPrimitives.WriteUInt32LittleEndian(bitmapFile.AsSpan(10, 4), offset + 3 * sizeof(uint));
+        }
+
+        using SKBitmap decoded = SKBitmap.Decode(bitmapFile)
             ?? throw new InvalidDataException("The clipboard DIB could not be decoded.");
 
         BinaryPrimitives.ReadInt32LittleEndian(dib.AsSpan(8, 4)).Should().Be(Height);
         BinaryPrimitives.ReadInt32LittleEndian(dib.AsSpan(20, 4)).Should().Be(width * Height * BytesPerPixel);
-        BinaryPrimitives.ReadUInt32LittleEndian(dib.AsSpan(16, 4)).Should().Be(useV5 ? 3u : 0u);
+        BinaryPrimitives.ReadUInt32LittleEndian(dib.AsSpan(16, 4)).Should().Be(0u);
         decoded.Width.Should().Be(width);
         decoded.Height.Should().Be(Height);
 
@@ -119,7 +135,7 @@ public sealed class WindowsClipboardContentTests
         using SKBitmap decodedPng = SKBitmap.Decode(png)
             ?? throw new InvalidDataException("The clipboard PNG could not be decoded.");
 
-        dib.AsSpan(WindowsDibBuilder.HeaderSize).ToArray().Should().Equal(40, 80, 120, 128);
+        dib.AsSpan(WindowsDibHeader.InfoSize).ToArray().Should().Equal(40, 80, 120, 128);
         decodedDib.GetPixel(0, 0).Should().Be(decodedPng.GetPixel(0, 0));
         decodedPng.GetPixel(0, 0).Alpha.Should().Be(128);
         ((int)decodedPng.GetPixel(0, 0).Red).Should().BeInRange(119, 121);
@@ -151,15 +167,15 @@ public sealed class WindowsClipboardContentTests
         byte[] content = WindowsDibBuilder.BuildV5(bitmap);
 
         BinaryPrimitives.ReadUInt32LittleEndian(content.AsSpan(0, 4))
-            .Should().Be(WindowsDibBuilder.V5HeaderSize);
+            .Should().Be(WindowsDibHeader.V5Size);
         BinaryPrimitives.ReadInt32LittleEndian(content.AsSpan(4, 4))
             .Should().Be(BgraBitmapTestData.Width);
         BinaryPrimitives.ReadInt32LittleEndian(content.AsSpan(8, 4))
             .Should().Be(BgraBitmapTestData.Height);
         BinaryPrimitives.ReadUInt16LittleEndian(content.AsSpan(14, 2)).Should().Be(32);
-        content.AsSpan(WindowsDibBuilder.V5HeaderSize, BgraBitmapTestData.RowBytes).ToArray()
+        content.AsSpan(WindowsDibHeader.V5Size, BgraBitmapTestData.RowBytes).ToArray()
             .Should().Equal(pixels.Skip(BgraBitmapTestData.RowBytes));
-        content.AsSpan(WindowsDibBuilder.V5HeaderSize + BgraBitmapTestData.RowBytes).ToArray()
+        content.AsSpan(WindowsDibHeader.V5Size + BgraBitmapTestData.RowBytes).ToArray()
             .Should().Equal(pixels.Take(BgraBitmapTestData.RowBytes));
     }
 

@@ -5,12 +5,8 @@ namespace Pica.Viewer.Services;
 internal static class WindowsClipboardDibCodec
 {
     private const int BitmapFileHeaderSize = 14;
-    private const int BitmapInfoHeaderSize = 40;
     private const int BitmapCoreHeaderSize = 12;
-    private const int BitmapV5HeaderSize = 124;
     private const int BitmapSignature = 0x4D42;
-    private const uint BitmapCompressionBitFields = 3;
-    private const uint BitmapCompressionAlphaBitFields = 6;
 
     internal static byte[] CreateBitmapFile(byte[] dibContent)
     {
@@ -26,8 +22,27 @@ internal static class WindowsClipboardDibCodec
             header[10..],
             checked((uint)(BitmapFileHeaderSize + pixelOffset)));
         dibContent.CopyTo(bitmapFile, BitmapFileHeaderSize);
+        PreserveExplicitAlpha(bitmapFile.AsSpan(BitmapFileHeaderSize));
 
         return bitmapFile;
+    }
+
+    private static void PreserveExplicitAlpha(Span<byte> dibContent)
+    {
+        uint headerSize = BinaryPrimitives.ReadUInt32LittleEndian(dibContent);
+
+        if (headerSize < WindowsDibHeader.V5Size
+            || BinaryPrimitives.ReadUInt16LittleEndian(dibContent[14..]) != 32
+            || BinaryPrimitives.ReadUInt32LittleEndian(dibContent[16..]) != 0
+            || BinaryPrimitives.ReadUInt32LittleEndian(dibContent[52..]) != WindowsDibHeader.AlphaMask)
+        {
+            return;
+        }
+
+        BinaryPrimitives.WriteUInt32LittleEndian(dibContent[16..], WindowsDibHeader.BitFieldsCompression);
+        BinaryPrimitives.WriteUInt32LittleEndian(dibContent[40..], WindowsDibHeader.RedMask);
+        BinaryPrimitives.WriteUInt32LittleEndian(dibContent[44..], WindowsDibHeader.GreenMask);
+        BinaryPrimitives.WriteUInt32LittleEndian(dibContent[48..], WindowsDibHeader.BlueMask);
     }
 
     private static int GetPixelOffset(ReadOnlySpan<byte> dibContent)
@@ -42,7 +57,7 @@ internal static class WindowsClipboardDibCodec
         return headerSize switch
         {
             BitmapCoreHeaderSize => GetCorePixelOffset(dibContent),
-            >= BitmapInfoHeaderSize => GetInfoPixelOffset(dibContent, headerSize),
+            >= WindowsDibHeader.InfoSize => GetInfoPixelOffset(dibContent, headerSize),
             _ => throw new InvalidDataException("The clipboard bitmap header is unsupported.")
         };
     }
@@ -77,11 +92,11 @@ internal static class WindowsClipboardDibCodec
         int colorCount = usedColorCount == 0
             ? GetDefaultColorCount(bitsPerPixel)
             : checked((int)usedColorCount);
-        int externalMaskBytes = headerSize == BitmapInfoHeaderSize
+        int externalMaskBytes = headerSize == WindowsDibHeader.InfoSize
             ? compression switch
             {
-                BitmapCompressionBitFields => 3 * sizeof(uint),
-                BitmapCompressionAlphaBitFields => 4 * sizeof(uint),
+                WindowsDibHeader.BitFieldsCompression => 3 * sizeof(uint),
+                WindowsDibHeader.AlphaBitFieldsCompression => 4 * sizeof(uint),
                 _ => 0
             }
             : 0;
@@ -90,7 +105,7 @@ internal static class WindowsClipboardDibCodec
             + externalMaskBytes
             + (colorCount * sizeof(uint)));
 
-        if (headerSize >= BitmapV5HeaderSize)
+        if (headerSize >= WindowsDibHeader.V5Size)
         {
             uint profileOffset = BinaryPrimitives.ReadUInt32LittleEndian(dibContent[112..]);
             uint profileSize = BinaryPrimitives.ReadUInt32LittleEndian(dibContent[116..]);
