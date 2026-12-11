@@ -18,13 +18,15 @@ internal sealed class PngPlatformClipboardImageWriter : IPlatformClipboardImageW
         _pngFormat = DataFormat.CreateBytesPlatformFormat(formatIdentifier);
     }
 
+    public async Task ClearAsync(CancellationToken ct)
+    {
+        await _clipboardDataWriter.ClearAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task SetImageAsync(PreparedBitmapPixels image, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(image);
-        byte[] pngContent = image is PreparedClipboardImage encodedImage
-            ? encodedImage.PngContent
-            : await Task.Run(() => PngImageEncoder.EncodePixels(image, ct), ct)
-                .ConfigureAwait(false);
+        byte[] pngContent = await PngImageEncoder.EncodePixelsAsync(image, ct).ConfigureAwait(false);
 
         await _clipboardDataWriter
             .SetBytesAsync(_pngFormat, pngContent, ct)

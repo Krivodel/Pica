@@ -8,12 +8,13 @@ internal sealed class ReadyImagePresentationReadiness :
     public bool IsReady { get; set; } = true;
 
     internal int WaitCount { get; private set; }
+    internal Func<CancellationToken, Task>? WaitOperation { get; set; }
 
     public Task WaitAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         WaitCount++;
 
-        return Task.CompletedTask;
+        return WaitOperation?.Invoke(ct) ?? Task.CompletedTask;
     }
 }

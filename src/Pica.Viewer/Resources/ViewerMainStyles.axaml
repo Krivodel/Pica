@@ -207,9 +207,24 @@
                 Value="{StaticResource ViewerMenuForegroundBrush}" />
     </Style>
 
+    <Style Selector="Button.viewer-window-button:pointerover /template/ Border#RootBorder">
+        <Setter Property="Background"
+                Value="{StaticResource ViewerWindowButtonPointerOverBrush}" />
+    </Style>
+
+    <Style Selector="Button#CloseButtonControl:pointerover /template/ Border#RootBorder">
+        <Setter Property="Background"
+                Value="{StaticResource ViewerDestructiveIconBrush}" />
+    </Style>
+
     <Style Selector="PathIcon.viewer-window-icon.destructive">
         <Setter Property="Foreground"
                 Value="{StaticResource ViewerDestructiveIconBrush}" />
+    </Style>
+
+    <Style Selector="Button#CloseButtonControl:pointerover PathIcon.viewer-window-icon">
+        <Setter Property="Foreground"
+                Value="{StaticResource ViewerMenuForegroundBrush}" />
     </Style>
 
     <Style Selector="Grid.viewer-window-icon-host">

@@ -7,6 +7,7 @@ internal sealed class ImageViewerInteractionServices
     internal ImageViewerActionsViewModel Actions { get; }
     internal ImageViewerOpenWithViewModel OpenWith { get; }
     internal IViewerActionDispatcher ActionDispatcher { get; }
+    internal ClipboardCopyCoordinator CopyCoordinator { get; }
 
     private readonly ViewerImageCommandService _commandService;
     private readonly ViewerClipboardServices _clipboardServices;
@@ -18,7 +19,8 @@ internal sealed class ImageViewerInteractionServices
         ImageViewerOpenWithViewModel openWith,
         IViewerActionDispatcher actionDispatcher,
         ViewerImageCommandService commandService,
-        ViewerClipboardServices clipboardServices)
+        ViewerClipboardServices clipboardServices,
+        ClipboardCopyCoordinator copyCoordinator)
     {
         Actions = actions ?? throw new ArgumentNullException(nameof(actions));
         OpenWith = openWith ?? throw new ArgumentNullException(nameof(openWith));
@@ -28,6 +30,7 @@ internal sealed class ImageViewerInteractionServices
             ?? throw new ArgumentNullException(nameof(commandService));
         _clipboardServices = clipboardServices
             ?? throw new ArgumentNullException(nameof(clipboardServices));
+        CopyCoordinator = copyCoordinator ?? throw new ArgumentNullException(nameof(copyCoordinator));
     }
 
     internal void DisposeViewModels()

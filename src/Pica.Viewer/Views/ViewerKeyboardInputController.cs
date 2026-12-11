@@ -156,19 +156,18 @@ internal sealed class ViewerKeyboardInputController
             return;
         }
 
-        if (_session.IsClipboardImageActive && ViewerKeyboardShortcutPolicy.TryGetNavigationDirection(e.Key, out int returnDirection))
-        {
-            Navigate(returnDirection, e.KeyModifiers);
-            e.Handled = true;
-            return;
-        }
-
-        if ((_selection.IsActive || _selection.IsArmed)
-            && (e.Key == Key.A)
+        if ((e.Key == Key.A || e.PhysicalKey == PhysicalKey.A)
             && ViewerInputModifiers.IsControlPressed(
                 e.KeyModifiers))
         {
             _selectionInteraction.SelectEntireImage();
+            e.Handled = true;
+            return;
+        }
+
+        if (_session.IsClipboardImageActive && ViewerKeyboardShortcutPolicy.TryGetNavigationDirection(e.Key, out int returnDirection))
+        {
+            Navigate(returnDirection, e.KeyModifiers);
             e.Handled = true;
             return;
         }

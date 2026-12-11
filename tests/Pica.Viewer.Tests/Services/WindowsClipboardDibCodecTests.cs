@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using FluentAssertions;
 using Xunit;
 
@@ -37,8 +38,8 @@ public sealed class WindowsClipboardDibCodecTests
             pixels[1] = 0;
             pixels[2] = 255;
             pixels[3] = 128;
-            PreparedBitmapPixels prepared = new(new ImageDimensions(2, 2), BgraBitmapTestData.RowBytes, pixels);
-            byte[] dib = WindowsDibV5Builder.Build(prepared);
+            PreparedBitmapPixels prepared = new(new ImageDimensions(2, 2), BgraBitmapTestData.RowBytes, pixels, AlphaFormat.Unpremul);
+            byte[] dib = WindowsDibBuilder.BuildV5(prepared);
             byte[] bmp = WindowsClipboardDibCodec.CreateBitmapFile(dib);
             ImageFormatRegistry registry = new();
             FullResolutionImageLoader loader = new(registry, MultiFrameImageDecoderTestFactory.Create());
@@ -56,7 +57,7 @@ public sealed class WindowsClipboardDibCodecTests
             {
                 ((int)decoded.BgraPixels[channel]).Should().BeInRange(pixels[channel] - 1, pixels[channel] + 1);
             }
-            BinaryPrimitives.ReadInt32LittleEndian(bmp.AsSpan(10, 4)).Should().Be(14 + WindowsDibV5Builder.HeaderSize);
+            BinaryPrimitives.ReadInt32LittleEndian(bmp.AsSpan(10, 4)).Should().Be(14 + WindowsDibBuilder.V5HeaderSize);
         });
     }
 

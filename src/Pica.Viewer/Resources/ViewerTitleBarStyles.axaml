@@ -97,4 +97,15 @@
         <Setter Property="Foreground"
                 Value="{StaticResource ViewerMenuForegroundBrush}" />
     </Style>
+
+    <Style Selector="Button.WindowControlsButton:pointerover /template/ Border#RootBorder">
+        <Setter Property="Background"
+                Value="{StaticResource ViewerWindowButtonPointerOverBrush}" />
+    </Style>
+
+    <Style Selector="Button#PART_CloseButton:pointerover /template/ Border#RootBorder">
+        <Setter Property="Background"
+                Value="{StaticResource ViewerDestructiveIconBrush}" />
+    </Style>
+
 </Styles>

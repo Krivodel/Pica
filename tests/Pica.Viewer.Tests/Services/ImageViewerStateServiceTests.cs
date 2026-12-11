@@ -29,6 +29,7 @@ public sealed class ImageViewerStateServiceTests
         state.RememberWindowPlacement.Should().BeFalse();
         state.AutoHideWindowTitleBar.Should().BeTrue();
         state.IsFastLoadingEnabled.Should().BeTrue();
+        state.AlwaysCopyPixels.Should().BeFalse();
         state.ShowImageName.Should().BeFalse();
         state.ShowImageFormat.Should().BeTrue();
         state.ShowImageModificationDate.Should().BeFalse();
@@ -45,6 +46,21 @@ public sealed class ImageViewerStateServiceTests
 
         state.AutoHideWindowTitleBar.Should().BeTrue();
         state.ShowImageName.Should().BeTrue();
+        state.AlwaysCopyPixels.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveAsync_WithCopyPixelsPreference_RestoresLocalValue(bool value)
+    {
+        using ImageViewerStateTestContext context = new();
+        ImageViewerState state = new() { AlwaysCopyPixels = value };
+
+        await context.Service.SaveAsync(state, CancellationToken.None);
+        ImageViewerState restored = await context.CreateService().LoadAsync(CancellationToken.None);
+
+        restored.AlwaysCopyPixels.Should().Be(value);
     }
 
     [Theory]

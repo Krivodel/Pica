@@ -10,8 +10,12 @@ public sealed class AvaloniaUiFrameScheduler :
 {
     public bool HasPendingFrames => _scheduler.HasPendingFrames;
 
+    private bool IsPresented => _topLevel.IsVisible
+        && ((_topLevel is not Window window) || (window.WindowState != WindowState.Minimized));
+
     private readonly TopLevel _topLevel;
     private readonly AnimationFrameSchedulerCore _scheduler;
+    private TaskCompletionSource _presentationInterrupted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _isObservingPresentation;
     private bool _isDisposed;
 
@@ -47,17 +51,26 @@ public sealed class AvaloniaUiFrameScheduler :
         }
 
         _isDisposed = true;
+        _presentationInterrupted.TrySetResult();
         _scheduler.CancelPendingFrames();
         StopObservingPresentation();
     }
 
     async Task IViewerRenderFrameAwaiter.WaitAsync(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        ThrowIfDisposed();
+
+        if (!IsPresented)
+        {
+            return;
+        }
+
         TaskCompletionSource frameRendered = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
         RequestAnimationFrame(_ => frameRendered.TrySetResult());
 
-        await frameRendered.Task
+        await Task.WhenAny(frameRendered.Task, _presentationInterrupted.Task)
             .WaitAsync(ct)
             .ConfigureAwait(false);
     }
@@ -122,9 +135,17 @@ public sealed class AvaloniaUiFrameScheduler :
 
     private void UpdatePresentation()
     {
-        bool isPresented = _topLevel.IsVisible
-            && ((_topLevel is not Window window)
-                || (window.WindowState != WindowState.Minimized));
+        bool isPresented = IsPresented;
+
+        if (!isPresented)
+        {
+            _presentationInterrupted.TrySetResult();
+        }
+        else if (_presentationInterrupted.Task.IsCompleted)
+        {
+            _presentationInterrupted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
         _scheduler.SetPresentation(isPresented);
     }
 

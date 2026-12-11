@@ -50,37 +50,52 @@ internal sealed class ViewerImageCommandService :
             ?? throw new ArgumentNullException(nameof(temporaryImageFileStore));
     }
 
+    public async Task ClearClipboardAsync(CancellationToken ct)
+    {
+        await _imageOperations.ClearClipboardAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task CopyCurrentAsync(
         CancellationToken ct)
     {
-        await _presentationReadiness
-            .WaitAsync(ct)
-            .ConfigureAwait(false);
-
-        if (!_presentationReadiness.IsReady)
-        {
-            return;
-        }
-
-        PicaImageItem? item = _presentation.CurrentItem;
+        PicaImageItem? item = _session.SelectedItem;
+        (Guid? ItemId, int Group, int Frame, ImageChannel? Channel, long Source) sourceIdentity = GetCopySourceIdentity();
 
         if (item is null)
         {
             return;
         }
 
-        ImageChannel? channel = _session.SelectedChannel;
+        await ClearClipboardAsync(ct).ConfigureAwait(false);
+        await _presentationReadiness
+            .WaitAsync(ct)
+            .ConfigureAwait(false);
+
+        if (!_presentationReadiness.IsReady || sourceIdentity != GetCopySourceIdentity())
+        {
+            return;
+        }
+
+        if (_presentation.CurrentItem?.Id != item.Id)
+        {
+            return;
+        }
+
+        ImageChannel? channel = sourceIdentity.Channel;
         using ImagePresentationBitmapLease? bitmapLease =
             _presentation.AcquireDisplayedBitmap(channel);
 
-        if (bitmapLease is null)
+        bool isFileBacked = _presentation.IsCurrentImageFileBacked;
+
+        if (bitmapLease is null || sourceIdentity != GetCopySourceIdentity()
+            || _presentation.CurrentItem?.Id != item.Id)
         {
             return;
         }
 
         if (channel is null)
         {
-            if (item.IsTemporary || !_presentation.IsCurrentImageFileBacked)
+            if (item.IsTemporary || !isFileBacked)
             {
                 PreparedBitmapPixels clipboardImage = item.IsTemporary
                     ? await _clipboardImagePreparer.PrepareBitmapAsync(
@@ -403,6 +418,12 @@ internal sealed class ViewerImageCommandService :
     private void ResetOpenWithPreparation()
     {
         PreparedOpenWithFilePath = null;
+    }
+
+    private (Guid? ItemId, int Group, int Frame, ImageChannel? Channel, long Source) GetCopySourceIdentity()
+    {
+        return (_session.SelectedItem?.Id, _session.SelectedContentGroupIndex, _session.SelectedFrameIndex,
+            _session.SelectedChannel, _session.SourceResetVersion);
     }
 
     private async Task<PreparedClipboardImage> PrepareCurrentChannelImageAsync(

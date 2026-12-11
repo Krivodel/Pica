@@ -54,6 +54,358 @@ public sealed class ImageViewerWindowTests
             .UseHeadless(new AvaloniaHeadlessPlatformOptions());
     }
 
+    [Fact]
+    public async Task TitleBarButtons_WhenHovered_ShowRedForCloseAndNeutralForOtherButtons()
+    {
+        await DispatchAsync(() =>
+        {
+            ImageViewerState state = CreateWindowedState();
+            state.AutoHideWindowTitleBar = false;
+            ImageViewerWindow window = CreateWindow(CreateEmptyRequest(), state, new RecordingImageChannelBitmapLoader());
+
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Button[] buttons = window.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name is "PART_CloseButton" or "PART_MinimizeButton" or "PART_FullScreenButton" or "PART_PinButton")
+                    .Concat(window.RightWindowTitleBarControls.OfType<Button>()).ToArray();
+                buttons.Should().HaveCount(5);
+
+                foreach (Button button in buttons)
+                {
+                    Point center = button.TranslatePoint(new Point(button.Bounds.Width / 2d, button.Bounds.Height / 2d), window)
+                        ?? throw new InvalidOperationException("The title bar button must be attached.");
+                    window.MouseMove(center);
+                    Border background = button.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RootBorder");
+                    ISolidColorBrush brush = background.Background.Should().BeAssignableTo<ISolidColorBrush>().Subject;
+
+                    button.IsPointerOver.Should().BeTrue();
+                    brush.Color.A.Should().BeGreaterThan(0);
+
+                    if (button.Name == "PART_CloseButton")
+                    {
+                        brush.Color.R.Should().BeGreaterThan(brush.Color.G);
+                        brush.Color.R.Should().BeGreaterThan(brush.Color.B);
+                    }
+                    else
+                    {
+                        brush.Color.R.Should().Be(brush.Color.G);
+                        brush.Color.G.Should().Be(brush.Color.B);
+                    }
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task KeyDown_WithControlAWithoutPriorSelection_SelectsTheWholeImage()
+    {
+        await DispatchAsync(async () =>
+        {
+            using PicaTemporaryDirectory directory = new();
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(TestTimeoutSeconds));
+            ImageViewerWindow window = await CreateLoadedWindowAsync(directory.DirectoryPath,
+                CreateBackgroundClickState(), timeout.Token);
+            ImageViewerView view = window.Content.Should().BeOfType<ImageViewerView>().Subject;
+
+            try
+            {
+                view.SelectionToolbar.IsVisible.Should().BeFalse();
+
+                window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, "a");
+                window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+
+                view.SelectionToolbar.IsVisible.Should().BeTrue();
+                view.SelectionFrame.IsVisible.Should().BeTrue();
+                RectangleGeometry selection = view.SelectionFrame.Data.Should().BeOfType<RectangleGeometry>().Subject;
+                selection.Rect.Width.Should().BeApproximately(view.Image.Width, 0.1d);
+                selection.Rect.Height.Should().BeApproximately(view.Image.Height, 0.1d);
+            }
+            finally
+            {
+                window.Close();
+                await window.CloseCleanupCompletion.WaitAsync(timeout.Token);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task CopySelection_WhenClipboardClearingIsPending_WaitsBeforeWritingTheImage()
+    {
+        await DispatchAsync(async () =>
+        {
+            using PicaTemporaryDirectory directory = new();
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(TestTimeoutSeconds));
+            TaskCompletionSource clearing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            RecordingViewerClipboardWriter writer = new()
+            {
+                BeforeClearAsync = ct =>
+                {
+                    clearing.TrySetResult();
+                    return release.Task.WaitAsync(ct);
+                },
+                BeforePreparedWriteAsync = _ =>
+                {
+                    written.TrySetResult();
+                    return Task.CompletedTask;
+                }
+            };
+            ImageViewerWindow window = await CreateLoadedWindowAsync(directory.DirectoryPath,
+                CreateBackgroundClickState(), timeout.Token, writer);
+
+            try
+            {
+                window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, "a");
+                window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+                await clearing.Task.WaitAsync(timeout.Token);
+
+                writer.PreparedImageCount.Should().Be(0);
+                window.IsHitTestVisible.Should().BeTrue();
+                release.TrySetResult();
+                await written.Task.WaitAsync(timeout.Token);
+
+                writer.ClearCount.Should().Be(1);
+                writer.PreparedImageCount.Should().Be(1);
+            }
+            finally
+            {
+                release.TrySetResult();
+                window.Close();
+                await window.CloseCleanupCompletion.WaitAsync(timeout.Token);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task PointerMove_WhilePanningAcrossBottomEdge_KeepsNavigationHiddenUntilRelease()
+    {
+        await DispatchAsync(async () =>
+        {
+            using PicaTemporaryDirectory directory = new();
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(TestTimeoutSeconds));
+            ImageViewerWindow window = await CreateLoadedWindowAsync(directory.DirectoryPath,
+                CreateBackgroundClickState(), timeout.Token);
+            ImageViewerView view = window.Content.Should().BeOfType<ImageViewerView>().Subject;
+
+            try
+            {
+                Point center = view.ViewerArea.TranslatePoint(new Point(view.ViewerArea.Bounds.Width / 2d,
+                    view.ViewerArea.Bounds.Height / 2d), window) ?? throw new InvalidOperationException("The image must be attached.");
+                Point bottom = view.ViewerArea.TranslatePoint(new Point(view.ViewerArea.Bounds.Width / 2d,
+                    view.ViewerArea.Bounds.Height - 2d), window) ?? throw new InvalidOperationException("The image must be attached.");
+
+                window.MouseMove(center);
+                window.MouseDown(center, MouseButton.Left);
+                window.MouseMove(bottom, RawInputModifiers.LeftMouseButton);
+
+                view.BottomControls.IsHitTestVisible.Should().BeFalse();
+                view.ContentNavigationPanel.IsHitTestVisible.Should().BeFalse();
+                view.CloseButton.IsHitTestVisible.Should().BeFalse();
+                view.WindowModeButton.IsHitTestVisible.Should().BeFalse();
+                view.FullscreenSettingsButton.IsHitTestVisible.Should().BeFalse();
+
+                window.MouseUp(bottom, MouseButton.Left);
+
+                view.BottomControls.IsHitTestVisible.Should().BeTrue();
+            }
+            finally
+            {
+                window.Close();
+                await window.CloseCleanupCompletion.WaitAsync(timeout.Token);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task Copy_WhenClosedAndSupersededByAnotherWindow_HidesImmediatelyAndRetainsResourcesUntilCanceled()
+    {
+        await DispatchAsync(async () =>
+        {
+            using PicaTemporaryDirectory directory = new();
+            string path = await CreateImageAsync(directory.DirectoryPath);
+            string secondPath = Path.Combine(directory.DirectoryPath, "second.png");
+            File.Copy(path, secondPath);
+            PicaImageItem item = new(ItemId, path, "image.png");
+            PicaImageItem secondItem = new(ItemId, secondPath, "second.png");
+            PicaViewerRequest request = new(new PicaImageItem[] { item }, ItemId);
+            ImageViewerState state = new() { IsFastLoadingEnabled = false };
+            ControlledFullResolutionImageLoader loader = new(new string[] { path });
+            ControlledFullResolutionImageLoader secondLoader = new(new string[] { secondPath });
+            ClipboardCopyCoordinator copies = new(new ProcessClipboardCopySequence());
+            RecordingViewerClipboardWriter clipboardWriter = new();
+            ImageViewerWindowComposer firstComposer = CreateWindowComposer(
+                new RecordingImageViewerStateService(state), new AvaloniaViewerUiDispatcher(),
+                new RecordingImageChannelBitmapLoader(), fullResolutionLoader: loader, copyCoordinator: copies,
+                clipboardWriter: clipboardWriter);
+            ImageViewerWindowComposer secondComposer = CreateWindowComposer(
+                new RecordingImageViewerStateService(state), new AvaloniaViewerUiDispatcher(),
+                new RecordingImageChannelBitmapLoader(), fullResolutionLoader: secondLoader, copyCoordinator: copies,
+                clipboardWriter: clipboardWriter);
+            ImageViewerWindow first = firstComposer.Create(request, new RecordingViewerActionDispatcher(),
+                state, Array.Empty<ViewerSettingContribution>());
+            ImageViewerWindow second = secondComposer.Create(
+                new PicaViewerRequest(new PicaImageItem[] { secondItem }, ItemId), new RecordingViewerActionDispatcher(),
+                state, Array.Empty<ViewerSettingContribution>());
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(TestTimeoutSeconds));
+            bool sourceCompleted = false;
+
+            try
+            {
+                first.Show();
+                await loader.WaitUntilStartedAsync(path, timeout.Token);
+                first.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+
+                clipboardWriter.ClearCount.Should().Be(1);
+                first.IsHitTestVisible.Should().BeTrue();
+                first.Close();
+
+                first.IsVisible.Should().BeFalse();
+                first.CloseCleanupCompletion.IsCompleted.Should().BeFalse();
+                first.Content.Should().NotBeNull();
+
+                second.Show();
+                await secondLoader.WaitUntilStartedAsync(secondPath, timeout.Token);
+                second.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+                clipboardWriter.ClearCount.Should().Be(2);
+                loader.Complete(path, CreateBitmap(SourceImageWidth, SourceImageHeight));
+                sourceCompleted = true;
+                await first.CloseCleanupCompletion.WaitAsync(timeout.Token);
+
+                first.Content.Should().BeNull();
+                second.IsVisible.Should().BeTrue();
+                second.IsHitTestVisible.Should().BeTrue();
+            }
+            finally
+            {
+                using ClipboardCopyOperation cancelPending = copies.CreateOperation(CancellationToken.None);
+                secondLoader.Complete(secondPath, CreateBitmap(SourceImageWidth, SourceImageHeight));
+                if (!sourceCompleted)
+                {
+                    loader.Complete(path, CreateBitmap(SourceImageWidth, SourceImageHeight));
+                }
+                first.Close();
+                second.Close();
+                await first.CloseCleanupCompletion.WaitAsync(timeout.Token);
+                await second.CloseCleanupCompletion.WaitAsync(timeout.Token);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Copy_WhenHiddenWindowFinallyCloses_PreservesTheCurrentFocusWithoutLostFocusEvents(
+        bool supersedeCopy,
+        bool changeFocusedElement)
+    {
+        await DispatchAsync(async () =>
+        {
+            using PicaTemporaryDirectory directory = new();
+            string path = await CreateImageAsync(directory.DirectoryPath);
+            PicaImageItem item = new(ItemId, path, "image.png") { IsTemporary = true };
+            PicaViewerRequest request = new(new PicaImageItem[] { item }, ItemId);
+            ImageViewerState state = new() { IsFastLoadingEnabled = false };
+            ControlledFullResolutionImageLoader loader = new(new string[] { path });
+            ClipboardCopyCoordinator copies = new(new ProcessClipboardCopySequence());
+            TaskCompletionSource copyStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseCopy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool copyCompleted = false;
+            RecordingViewerClipboardWriter writer = new()
+            {
+                BeforePreparedWriteAsync = async ct =>
+                {
+                    copyStarted.TrySetResult();
+                    await releaseCopy.Task.WaitAsync(ct);
+                    copyCompleted = true;
+                }
+            };
+            ImageViewerWindowComposer composer = CreateWindowComposer(
+                new RecordingImageViewerStateService(state), new AvaloniaViewerUiDispatcher(),
+                new RecordingImageChannelBitmapLoader(), fullResolutionLoader: loader,
+                copyCoordinator: copies, clipboardWriter: writer);
+            ImageViewerWindow viewer = composer.Create(request, new RecordingViewerActionDispatcher(),
+                state, Array.Empty<ViewerSettingContribution>());
+            TextBox prompt = new();
+            TextBox otherInput = new();
+            StackPanel inputs = new();
+            inputs.Children.Add(prompt);
+            inputs.Children.Add(otherInput);
+            Window host = new() { Content = inputs };
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(TestTimeoutSeconds));
+            ClipboardCopyOperation? replacement = null;
+            bool sourceCompleted = false;
+
+            try
+            {
+                host.Show();
+                viewer.Show();
+                await loader.WaitUntilStartedAsync(path, timeout.Token);
+                Bitmap bitmap = CreateBitmap(SourceImageWidth, SourceImageHeight);
+                loader.Complete(path, bitmap);
+                sourceCompleted = true;
+                ImageViewerView view = viewer.Content.Should().BeOfType<ImageViewerView>().Subject;
+                await WaitForImageSourceAsync(view, bitmap, timeout.Token);
+                await viewer.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background, timeout.Token);
+                viewer.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, "c");
+                await copyStarted.Task.WaitAsync(timeout.Token);
+                viewer.Close();
+                viewer.IsVisible.Should().BeFalse();
+                viewer.CloseCleanupCompletion.IsCompleted.Should().BeFalse();
+                host.Activate();
+                await host.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background, timeout.Token);
+                prompt.Focus();
+
+                if (changeFocusedElement)
+                {
+                    otherInput.Focus();
+                }
+
+                TextBox focused = changeFocusedElement ? otherInput : prompt;
+                focused.IsFocused.Should().BeTrue();
+                int lostFocusCount = 0;
+                focused.LostFocus += (_, _) => lostFocusCount++;
+
+                if (supersedeCopy)
+                {
+                    replacement = copies.CreateOperation(CancellationToken.None);
+                }
+
+                releaseCopy.TrySetResult();
+                await viewer.CloseCleanupCompletion.WaitAsync(timeout.Token);
+
+                focused.IsFocused.Should().BeTrue();
+                lostFocusCount.Should().Be(0);
+                writer.PreparedImageCount.Should().Be(1);
+                copyCompleted.Should().Be(!supersedeCopy);
+            }
+            finally
+            {
+                replacement?.Dispose();
+                releaseCopy.TrySetResult();
+
+                if (!sourceCompleted)
+                {
+                    loader.Complete(path, CreateBitmap(SourceImageWidth, SourceImageHeight));
+                }
+
+                viewer.Close();
+                await viewer.CloseCleanupCompletion.WaitAsync(timeout.Token);
+                host.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -2141,6 +2493,14 @@ public sealed class ImageViewerWindowTests
                             ?? throw new InvalidOperationException("The second pasted bitmap must be displayed.");
                         window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
                         window.KeyPress(key, modifier, PhysicalKey.None, null);
+                        if (key == Key.A && modifier == RawInputModifiers.Control)
+                        {
+                            session.IsClipboardImageActive.Should().BeTrue();
+                            view.SelectionToolbar.IsVisible.Should().BeTrue();
+                            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                            window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.ArrowLeft, null);
+                        }
+
                         await WaitForImageSourceAsync(view, source => !ReferenceEquals(source, secondPaste), timeout.Token);
 
                         session.SelectedItem.Should().BeSameAs(original);
@@ -2927,7 +3287,8 @@ public sealed class ImageViewerWindowTests
     private static async Task<ImageViewerWindow> CreateLoadedWindowAsync(
         string directoryPath,
         ImageViewerState state,
-        CancellationToken ct)
+        CancellationToken ct,
+        IPlatformClipboardImageWriter? clipboardWriter = null)
     {
         string imagePath = await CreateImageAsync(directoryPath);
         PicaViewerRequest request = new(new List<PicaImageItem>
@@ -2936,7 +3297,8 @@ public sealed class ImageViewerWindowTests
         }, ItemId);
         ControlledFullResolutionImageLoader loader = new(new List<string> { imagePath });
         ImageViewerWindow window = CreateWindow(request, state, new RecordingImageChannelBitmapLoader(),
-            new ImagePreviewLoader(new ImageFormatRegistry(), NullLogger<ImagePreviewLoader>.Instance), loader);
+            new ImagePreviewLoader(new ImageFormatRegistry(), NullLogger<ImagePreviewLoader>.Instance), loader,
+            clipboardWriter: clipboardWriter);
         ImageViewerView view = window.Content as ImageViewerView
             ?? throw new InvalidOperationException("The viewer content must be created.");
 
@@ -3096,7 +3458,8 @@ public sealed class ImageViewerWindowTests
         IPlatformFileActions? platformFileActions = null,
         RecordingViewerActionDispatcher? actionDispatcher = null,
         IClipboardImageReader? clipboardReader = null,
-        IReadOnlyList<ViewerSettingContribution>? settingContributions = null)
+        IReadOnlyList<ViewerSettingContribution>? settingContributions = null,
+        IPlatformClipboardImageWriter? clipboardWriter = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(state);
@@ -3112,7 +3475,8 @@ public sealed class ImageViewerWindowTests
             previewLoader,
             fullResolutionLoader,
             platformFileActions,
-            clipboardReader);
+            clipboardReader,
+            clipboardWriter: clipboardWriter);
 
         return composer.Create(
             request,
@@ -3148,7 +3512,9 @@ public sealed class ImageViewerWindowTests
         IImagePreviewLoader? previewLoader = null,
         IFullResolutionImageLoader? fullResolutionLoader = null,
         IPlatformFileActions? platformFileActions = null,
-        IClipboardImageReader? clipboardReader = null)
+        IClipboardImageReader? clipboardReader = null,
+        ClipboardCopyCoordinator? copyCoordinator = null,
+        IPlatformClipboardImageWriter? clipboardWriter = null)
     {
         ArgumentNullException.ThrowIfNull(stateService);
         ArgumentNullException.ThrowIfNull(uiDispatcher);
@@ -3180,11 +3546,12 @@ public sealed class ImageViewerWindowTests
             errorHandler);
         ClipboardImagePreparer clipboardImagePreparer = new();
         ClipboardFlushCoordinator flushCoordinator = new();
+        copyCoordinator ??= new ClipboardCopyCoordinator(new ProcessClipboardCopySequence());
         ViewerClipboardFactory clipboardFactory = new(
-            clipboardImagePreparer,
             flushCoordinator,
             NullLogger<AvaloniaClipboardDataWriter>.Instance,
-            clipboardReader ?? new DelegateClipboardImageReader());
+            clipboardReader ?? new DelegateClipboardImageReader(),
+            new TestPlatformClipboardImageWriterFactory { Writer = clipboardWriter });
         ImageViewerInteractionFactory interactionFactory = new(
             clipboardFactory,
             formatRegistry,
@@ -3198,7 +3565,8 @@ public sealed class ImageViewerWindowTests
             NullLogger<TemporaryImageFileStore>.Instance,
             new FullResolutionImageLoader(formatRegistry, MultiFrameImageDecoderTestFactory.Create()),
             new ClipboardImageFormatCatalog(formatRegistry),
-            NullLogger<ViewerClipboardPasteService>.Instance);
+            NullLogger<ViewerClipboardPasteService>.Instance,
+            copyCoordinator);
         ImageViewerWindowComposer composer = new(
             presentationFactory,
             settingsFactory,

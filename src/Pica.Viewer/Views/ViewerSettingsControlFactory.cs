@@ -74,6 +74,11 @@ internal static class ViewerSettingsControlFactory
                 settings.IsFastLoadingEnabled,
                 settings.ChangeFastLoadingCommand).WithLocalization(PicaViewerLocalizationKeys.FastLoading),
             new ViewerCheckBoxSettingControl(
+                ViewerLocalization.Get(PicaViewerLocalizationKeys.AlwaysCopyPixels),
+                settings.AlwaysCopyPixels,
+                settings.ChangeAlwaysCopyPixelsCommand,
+                wrapContent: true).WithLocalization(PicaViewerLocalizationKeys.AlwaysCopyPixels),
+            new ViewerCheckBoxSettingControl(
                 ViewerLocalization.Get(PicaViewerLocalizationKeys.ShowImageName),
                 settings.ShowImageName,
                 settings.ChangeShowImageNameCommand,

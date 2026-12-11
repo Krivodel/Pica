@@ -59,6 +59,11 @@ public static class DependencyInjection
         services.AddSingleton<IImageChannelBitmapLoader, ImageChannelBitmapLoader>();
         services.AddSingleton<PngImageEncoder>();
         services.AddSingleton<ClipboardImagePreparer>();
+        services.AddSingleton<ClipboardImageCopyPolicy>();
+        services.AddSingleton<ClipboardCopyCoordinator>();
+        services.AddSingleton<IClipboardCopySequence>(provider => OperatingSystem.IsWindows()
+            ? new WindowsClipboardCopySequence()
+            : new ProcessClipboardCopySequence());
         services.AddSingleton<IStandardFileRevealer, StandardFileRevealer>();
         services.AddSingleton<IFileRevealProcessLauncher, FileRevealProcessLauncher>();
         services.AddSingleton<
@@ -80,6 +85,7 @@ public static class DependencyInjection
         services.AddSingleton<IClipboardImageWriter>(provider =>
             provider.GetRequiredService<ClipboardFlushCoordinator>());
         services.AddSingleton<ViewerClipboardFactory>();
+        services.AddSingleton<IPlatformClipboardImageWriterFactory, PlatformClipboardImageWriterFactory>();
         services.AddSingleton<ClipboardImageFormatCatalog>();
         services.AddSingleton<IPlatformClipboardSnapshotReader, WindowsClipboardImageReader>();
         services.AddSingleton<ExternalClipboardImageReader>();

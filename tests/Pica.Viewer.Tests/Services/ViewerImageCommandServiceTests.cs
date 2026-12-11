@@ -14,7 +14,136 @@ namespace Pica.Viewer.Tests.Services;
 [Collection(AvaloniaHeadlessCollection.Name)]
 public sealed class ViewerImageCommandServiceTests
 {
+    private const int TestTimeoutSeconds = 10;
+
     private static readonly SemaphoreSlim SessionLock = new(1, 1);
+
+    [Fact]
+    public async Task CopyCurrentAsync_WhileWaitingForFullResolution_ClearsTheClipboardBeforePreparation()
+    {
+        await HeadlessTestSessionDispatcher.DispatchAsync(typeof(ViewerImageCommandServiceTests), SessionLock, async () =>
+        {
+            using ViewerImageCommandTestContext context = await CreateNavigationContextAsync();
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            context.Readiness.WaitOperation = ct => release.Task.WaitAsync(ct);
+
+            Task copy = context.CommandService.CopyCurrentAsync(CancellationToken.None);
+
+            try
+            {
+                context.ClipboardWriter.ClearCount.Should().Be(1);
+                context.ClipboardWriter.PreparedImageCount.Should().Be(0);
+                context.ClipboardWriter.FileWithImageCount.Should().Be(0);
+                copy.IsCompleted.Should().BeFalse();
+            }
+            finally
+            {
+                release.TrySetResult();
+                await copy;
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("Channel")]
+    [InlineData("Frame")]
+    [InlineData("Image")]
+    public async Task CopyCurrentAsync_WhenSourceChangesDuringClipboardClearing_DoesNotCopyTheReplacement(string navigation)
+    {
+        await HeadlessTestSessionDispatcher.DispatchAsync(typeof(ViewerImageCommandServiceTests), SessionLock, async () =>
+        {
+            using ViewerImageCommandTestContext context = await CreateNavigationContextAsync();
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            context.ClipboardWriter.BeforeClearAsync = ct => release.Task.WaitAsync(ct);
+
+            Task copy = context.CommandService.CopyCurrentAsync(CancellationToken.None);
+
+            try
+            {
+                Navigate(context, navigation);
+            }
+            finally
+            {
+                release.TrySetResult();
+                await copy;
+            }
+
+            context.ClipboardWriter.ClearCount.Should().Be(1);
+            context.ClipboardWriter.PreparedImageCount.Should().Be(0);
+            context.ClipboardWriter.FileWithImageCount.Should().Be(0);
+        });
+    }
+
+    [Theory]
+    [InlineData("Channel")]
+    [InlineData("Frame")]
+    [InlineData("Image")]
+    public async Task CopyCurrentAsync_WhenSourceChangesBeforePixelsAreCaptured_DoesNotCopyTheReplacement(string navigation)
+    {
+        await HeadlessTestSessionDispatcher.DispatchAsync(typeof(ViewerImageCommandServiceTests), SessionLock, async () =>
+        {
+            using ViewerImageCommandTestContext context = await CreateNavigationContextAsync();
+            if (navigation == "Frame")
+            {
+                context.Session.SelectMainImageModeCommand.Execute(null);
+            }
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            context.Readiness.WaitOperation = ct => release.Task.WaitAsync(ct);
+
+            Task copy = context.CommandService.CopyCurrentAsync(CancellationToken.None);
+            Navigate(context, navigation);
+            release.SetResult();
+            await copy;
+
+            context.ClipboardWriter.PreparedImageCount.Should().Be(0);
+            context.ClipboardWriter.FileWithImageCount.Should().Be(0);
+        });
+    }
+
+    [Theory]
+    [InlineData("Channel")]
+    [InlineData("Frame")]
+    [InlineData("Image")]
+    public async Task CopyCurrentAsync_WhenSourceChangesAfterPixelsAreCaptured_FinishesWithTheOriginalPixels(string navigation)
+    {
+        await HeadlessTestSessionDispatcher.DispatchAsync(typeof(ViewerImageCommandServiceTests), SessionLock, async () =>
+        {
+            using ViewerImageCommandTestContext context = await CreateNavigationContextAsync();
+            if (navigation == "Frame")
+            {
+                context.Session.SelectMainImageModeCommand.Execute(null);
+            }
+            TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            context.ClipboardWriter.BeforePreparedWriteAsync = async ct =>
+            {
+                entered.SetResult();
+                await release.Task.WaitAsync(ct);
+            };
+
+            Task copy = context.CommandService.CopyCurrentAsync(CancellationToken.None);
+
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+                PreparedBitmapPixels original = context.ClipboardWriter.LastPreparedImage
+                    ?? throw new InvalidOperationException("The original clipboard pixels must be captured.");
+                byte[] originalPixels = original.BgraPixels.ToArray();
+                Navigate(context, navigation);
+                release.SetResult();
+                await copy;
+
+                context.ClipboardWriter.LastPreparedImage.Should().BeSameAs(original);
+                original.BgraPixels.Should().Equal(originalPixels);
+                context.ClipboardWriter.PreparedImageCount.Should().Be(1);
+            }
+            finally
+            {
+                release.TrySetResult();
+                await copy;
+            }
+        });
+    }
 
     [Fact]
     public async Task DispatchCurrentAsync_WithSelectedTiffPage_DispatchesOnlyDisplayedPage()
@@ -386,5 +515,39 @@ public sealed class ViewerImageCommandServiceTests
                     new ImageDimensions(1, 1));
                 image?.PngContent.Should().NotBeEmpty();
             });
+    }
+    private static async Task<ViewerImageCommandTestContext> CreateNavigationContextAsync()
+    {
+        PicaImageItem first = new(Guid.Parse("11111111-1111-1111-1111-111111111111"), "first.tiff", "first.tiff")
+        {
+            IsTemporary = true
+        };
+        PicaImageItem second = new(Guid.Parse("22222222-2222-2222-2222-222222222222"), "second.png", "second.png");
+        DecodedImage pages = new(new DecodedImageFrame[]
+        {
+            new(BgraBitmapTestData.CreateBitmap(), TimeSpan.Zero),
+            new(BgraBitmapTestData.CreateBitmap(), TimeSpan.Zero)
+        }, ImageFramePresentationModes.ManualNavigation, 0);
+        return await ViewerImageCommandTestContext.CreateAsync(isFileBacked: false, sourceItem: first,
+            decodedImage: pages, sourceItems: new PicaImageItem[] { first, second });
+    }
+
+    private static void Navigate(ViewerImageCommandTestContext context, string navigation)
+    {
+        switch (navigation)
+        {
+            case "Channel":
+                context.Session.SelectMainImageModeCommand.Execute(null);
+                break;
+            case "Frame":
+                context.Session.NavigateContentCommand.Execute(1);
+                context.Session.SelectedFrameIndex.Should().Be(1);
+                break;
+            case "Image":
+                context.Session.NavigateCommand.Execute(1);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(navigation), navigation, "Unknown navigation scenario.");
+        }
     }
 }

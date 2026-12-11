@@ -18,6 +18,11 @@ internal sealed class ClipboardImageWriter : IViewerClipboardWriter
             ?? throw new ArgumentNullException(nameof(platformImageWriter));
     }
 
+    public async Task ClearAsync(CancellationToken ct)
+    {
+        await _platformImageWriter.ClearAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task FlushAsync(CancellationToken ct)
     {
         await _clipboardDataWriter

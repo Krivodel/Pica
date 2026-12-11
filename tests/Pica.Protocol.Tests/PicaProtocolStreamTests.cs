@@ -5,6 +5,22 @@ namespace Pica.Protocol.Tests;
 
 public sealed class PicaProtocolStreamTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WriteRequestAsync_WithCopyPixelsOverride_PreservesExplicitHostChoice(bool? value)
+    {
+        PicaViewerRequest request = new(Array.Empty<PicaImageItem>(), Guid.Empty) { AlwaysCopyPixels = value };
+        using MemoryStream stream = new();
+
+        await PicaProtocolStream.WriteAsync(stream, request, CancellationToken.None);
+        stream.Position = 0;
+        PicaViewerRequest restored = await PicaProtocolStream.ReadAsync<PicaViewerRequest>(stream, CancellationToken.None);
+
+        restored.AlwaysCopyPixels.Should().Be(value);
+    }
+
     private static readonly Guid ItemId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     [Fact]

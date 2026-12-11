@@ -25,6 +25,39 @@ public sealed class PngPlatformClipboardImageWriterTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ClearAsync_WithClipboardContent_RemovesItWithoutWritingANewImage(bool cancel)
+    {
+        await HeadlessTestSessionDispatcher.DispatchAsync(typeof(PngPlatformClipboardImageWriterTests), SessionLock, async () =>
+        {
+            using DataTransfer previous = new();
+            previous.Add(DataTransferItem.CreateText("previous clipboard content"));
+            RecordingClipboard clipboard = new() { Data = previous };
+            using AvaloniaClipboardDataWriter dataWriter = new(new ViewerWindowPlatformContext(null, clipboard.Clipboard),
+                NullLogger<AvaloniaClipboardDataWriter>.Instance);
+            PngPlatformClipboardImageWriter writer = new(dataWriter, PicaClipboardFormats.PngMime);
+            using CancellationTokenSource cancellation = new();
+
+            if (cancel)
+            {
+                cancellation.Cancel();
+                Func<Task> clear = () => writer.ClearAsync(cancellation.Token);
+                await clear.Should().ThrowAsync<OperationCanceledException>();
+                clipboard.Data.Should().BeSameAs(previous);
+                clipboard.ClearCount.Should().Be(0);
+            }
+            else
+            {
+                await writer.ClearAsync(cancellation.Token);
+
+                clipboard.Data.Should().BeNull();
+                clipboard.ClearCount.Should().Be(1);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task SetImageAsync_WithPreparedPixels_WritesPngWithoutFileOrText(bool isEncoded)
     {
         await HeadlessTestSessionDispatcher.DispatchAsync(

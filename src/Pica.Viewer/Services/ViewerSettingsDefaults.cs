@@ -8,6 +8,7 @@ internal static class ViewerSettingsDefaults
     public const bool FilteringEnabled = true;
     public const bool ExpandOnDoubleClick = true;
     public const bool FastLoadingEnabled = true;
+    public const bool AlwaysCopyPixels = false;
     public const bool AllowFreeZoomOut = true;
     public const bool PanningInertiaEnabled = true;
     public const bool PreserveZoomAndPositionOnNavigation = false;

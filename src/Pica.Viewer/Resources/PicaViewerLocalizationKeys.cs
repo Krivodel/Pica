@@ -20,6 +20,7 @@ public static class PicaViewerLocalizationKeys
     public const string AutoHideTitleBar = "PicaViewer.AutoHideTitleBar";
     public const string RememberWindowPlacement = "PicaViewer.RememberWindowPlacement";
     public const string FastLoading = "PicaViewer.FastLoading";
+    public const string AlwaysCopyPixels = "PicaViewer.AlwaysCopyPixels";
     public const string ShowImageName = "PicaViewer.ShowImageName";
     public const string ShowImageFormat = "PicaViewer.ShowImageFormat";
     public const string ShowModificationDate = "PicaViewer.ShowModificationDate";

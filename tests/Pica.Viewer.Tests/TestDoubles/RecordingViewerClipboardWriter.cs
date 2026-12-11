@@ -5,13 +5,34 @@ using Pica.Viewer.Services;
 
 namespace Pica.Viewer.Tests.TestDoubles;
 
-internal sealed class RecordingViewerClipboardWriter : IViewerClipboardWriter
+internal sealed class RecordingViewerClipboardWriter : IViewerClipboardWriter, IPlatformClipboardImageWriter
 {
+    internal int ClearCount { get; private set; }
     internal int PreparedImageCount { get; private set; }
     internal int FileCount { get; private set; }
     internal int FileWithImageCount { get; private set; }
     internal PreparedBitmapPixels? LastPreparedImage { get; private set; }
     internal IStorageFile? LastFileWithImage { get; private set; }
+    internal Func<CancellationToken, Task>? BeforePreparedWriteAsync { get; set; }
+    internal Func<CancellationToken, Task>? BeforeClearAsync { get; set; }
+
+    public async Task ClearAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        if (BeforeClearAsync is not null)
+        {
+            await BeforeClearAsync(ct);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        ClearCount++;
+    }
+
+    public async Task SetImageAsync(PreparedBitmapPixels image, CancellationToken ct)
+    {
+        await SetPreparedImageAsync(image, ct);
+    }
 
     public Task FlushAsync(CancellationToken ct)
     {
@@ -30,7 +51,7 @@ internal sealed class RecordingViewerClipboardWriter : IViewerClipboardWriter
         return Task.CompletedTask;
     }
 
-    public Task SetPreparedImageAsync(
+    public async Task SetPreparedImageAsync(
         PreparedBitmapPixels image,
         CancellationToken ct)
     {
@@ -39,7 +60,10 @@ internal sealed class RecordingViewerClipboardWriter : IViewerClipboardWriter
         PreparedImageCount++;
         LastPreparedImage = image;
 
-        return Task.CompletedTask;
+        if (BeforePreparedWriteAsync is not null)
+        {
+            await BeforePreparedWriteAsync(ct);
+        }
     }
 
     public Task SetFileAsync(

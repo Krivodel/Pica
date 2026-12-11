@@ -21,6 +21,7 @@
       "AutoHideTitleBar": "Automatically hide the window title bar",
       "RememberWindowPlacement": "Remember window position and size",
       "FastLoading": "Fast loading",
+      "AlwaysCopyPixels": "Always copy actual pixels",
       "ShowImageName": "Show name",
       "ShowImageFormat": "Show format",
       "ShowModificationDate": "Show modification date",

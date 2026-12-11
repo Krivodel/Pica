@@ -24,6 +24,13 @@ internal class ClipboardDispatchProxy : DispatchProxy
             ?? throw new InvalidOperationException(
                 "The clipboard proxy has not been initialized.");
 
+        if (method.Name == "ClearAsync")
+        {
+            owner.Data = null;
+            owner.ClearCount++;
+            return Task.CompletedTask;
+        }
+
         if (method.Name == "TryGetDataAsync")
         {
             return Task.FromResult(owner.Data);

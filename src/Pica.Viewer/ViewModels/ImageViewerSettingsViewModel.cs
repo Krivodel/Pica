@@ -17,6 +17,7 @@ internal sealed partial class ImageViewerSettingsViewModel :
     public int ZoomSpeed => _state.ZoomSpeed;
     public bool ExpandOnDoubleClick => _state.ExpandOnDoubleClick;
     public bool IsFastLoadingEnabled => _state.IsFastLoadingEnabled;
+    public bool AlwaysCopyPixels => _state.AlwaysCopyPixels;
     public bool AllowFreeZoomOut => _state.AllowFreeZoomOut;
     public bool IsPanningInertiaEnabled => _state.IsPanningInertiaEnabled;
     public bool PreserveZoomAndPositionOnNavigation =>
@@ -174,6 +175,19 @@ internal sealed partial class ImageViewerSettingsViewModel :
                     isFastLoadingEnabled);
             },
             nameof(ChangeFastLoadingAsync),
+            ct);
+    }
+
+    [RelayCommand]
+    private async Task ChangeAlwaysCopyPixelsAsync(bool alwaysCopyPixels, CancellationToken ct)
+    {
+        await ChangeSettingAsync(
+            () =>
+            {
+                _state.AlwaysCopyPixels = alwaysCopyPixels;
+                OnPropertyChanged(nameof(AlwaysCopyPixels));
+            },
+            nameof(ChangeAlwaysCopyPixelsAsync),
             ct);
     }
 

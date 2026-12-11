@@ -48,6 +48,53 @@ public sealed class ImageViewerViewTests
     }
 
     [Fact]
+    public async Task WindowButtons_WhenHovered_ShowRedForCloseAndNeutralForOtherButtons()
+    {
+        await DispatchAsync(() =>
+        {
+            ImageViewerSessionViewModel session = CreateSession(false, new List<PicaActionDefinition>());
+            using ImageViewerView view = new(session, CreateToolMenu(session, false),
+                new List<ViewerSettingControl>(), ViewerWindowMode.FullScreen, CreateEvents());
+            Window window = new() { Content = view, Width = 800, Height = 600 };
+
+            try
+            {
+                window.Show();
+
+                foreach (Button button in new Button[] { view.FullscreenSettingsButton, view.WindowModeButton, view.CloseButton })
+                {
+                    button.Opacity = 1d;
+                    button.IsHitTestVisible = true;
+                }
+
+                window.UpdateLayout();
+
+                foreach (Button button in new Button[] { view.FullscreenSettingsButton, view.WindowModeButton, view.CloseButton })
+                {
+                    Point center = button.TranslatePoint(new Point(button.Bounds.Width / 2d, button.Bounds.Height / 2d), window)
+                        ?? throw new InvalidOperationException("The window button must be attached.");
+                    window.MouseMove(center);
+                    using AvaloniaBitmap rendered = window.CaptureRenderedFrame()
+                        ?? throw new InvalidOperationException("The hovered button must render.");
+                    Border background = button.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RootBorder");
+                    ISolidColorBrush brush = background.Background.Should().BeAssignableTo<ISolidColorBrush>().Subject;
+
+                    button.IsPointerOver.Should().BeTrue();
+                    brush.Color.Should().Be(button == view.CloseButton ? Color.Parse("#FFB3261E") : Colors.White);
+                    brush.Opacity.Should().BeApproximately(button == view.CloseButton ? 1d : 0.18d, 0.001d);
+                }
+            }
+            finally
+            {
+                window.Close();
+                session.Dispose();
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task Constructor_WithCheckerboardBackground_CreatesTiledLayerBehindImage()
     {
         await DispatchAsync(() =>

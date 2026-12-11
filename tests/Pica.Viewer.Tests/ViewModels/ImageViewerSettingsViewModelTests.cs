@@ -10,6 +10,21 @@ namespace Pica.Viewer.Tests.ViewModels;
 
 public sealed class ImageViewerSettingsViewModelTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangeAlwaysCopyPixelsCommand_WithValue_UpdatesAndSavesLocalPreference(bool value)
+    {
+        using ImageViewerSettingsViewModel viewModel = CreateViewModel(CreateState(),
+            out RecordingImageViewerStateService stateService, out _, out _);
+
+        await viewModel.ChangeAlwaysCopyPixelsCommand.ExecuteAsync(value);
+
+        viewModel.AlwaysCopyPixels.Should().Be(value);
+        stateService.LastSavedState?.AlwaysCopyPixels.Should().Be(value);
+        stateService.SaveCount.Should().Be(1);
+    }
+
     [Fact]
     public void Constructor_WithInitialState_ExposesState()
     {

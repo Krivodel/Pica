@@ -196,7 +196,10 @@ public sealed partial class ImageViewerWindow : SukiWindow
             return;
         }
 
-        await Interaction.Close.HandleClosingAsync(e);
+        if (_interaction is not null)
+        {
+            await _interaction.Close.HandleClosingAsync(e);
+        }
     }
 
     protected override void OnClosed(EventArgs e)
@@ -206,6 +209,14 @@ public sealed partial class ImageViewerWindow : SukiWindow
         ImageViewerView? view = _view;
         Bitmap? logoBitmap = _logoBitmap;
         List<Exception> cleanupFailures = [];
+
+        PositionChanged -= OnWindowPositionChanged;
+        Resized -= OnWindowResized;
+
+        if (view is not null)
+        {
+            view.ViewerArea.SizeChanged -= OnViewerAreaSizeChanged;
+        }
 
         _session = null;
         _interaction = null;
@@ -415,7 +426,8 @@ public sealed partial class ImageViewerWindow : SukiWindow
                     presentationServices.Readiness,
                     frameScheduler,
                     settings,
-                    composition.WindowPlacementProvider);
+                    composition.WindowPlacementProvider,
+                    composition.InteractionServices.CopyCoordinator);
             _session = composition.Session;
             _logoBitmap = logoBitmap;
             _view = view;

@@ -9,11 +9,13 @@ internal sealed class ClipboardImageCopier : IClipboardImageCopier
     private readonly IImageDecoderResolver _decoderResolver;
     private readonly ViewerClipboardFactory _clipboardFactory;
     private readonly IViewerUiDispatcher _uiDispatcher;
+    private readonly ClipboardCopyCoordinator _copyCoordinator;
 
     public ClipboardImageCopier(
         IImageDecoderResolver decoderResolver,
         ViewerClipboardFactory clipboardFactory,
-        IViewerUiDispatcher uiDispatcher)
+        IViewerUiDispatcher uiDispatcher,
+        ClipboardCopyCoordinator copyCoordinator)
     {
         _decoderResolver = decoderResolver
             ?? throw new ArgumentNullException(nameof(decoderResolver));
@@ -21,6 +23,7 @@ internal sealed class ClipboardImageCopier : IClipboardImageCopier
             ?? throw new ArgumentNullException(nameof(clipboardFactory));
         _uiDispatcher = uiDispatcher
             ?? throw new ArgumentNullException(nameof(uiDispatcher));
+        _copyCoordinator = copyCoordinator ?? throw new ArgumentNullException(nameof(copyCoordinator));
     }
 
     public async Task CopyFileAsync(
@@ -30,16 +33,33 @@ internal sealed class ClipboardImageCopier : IClipboardImageCopier
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
+        await CopyFileAsync(_ => Task.FromResult(imagePath), clipboard, storageProvider, ct).ConfigureAwait(false);
+    }
+
+    public async Task CopyFileAsync(
+        Func<CancellationToken, Task<string>> resolveImagePathAsync,
+        IClipboard clipboard,
+        IStorageProvider storageProvider,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(resolveImagePathAsync);
         ArgumentNullException.ThrowIfNull(clipboard);
         ArgumentNullException.ThrowIfNull(storageProvider);
         ct.ThrowIfCancellationRequested();
 
-        using Bitmap bitmap = await LoadFileAsync(imagePath, ct)
-            .ConfigureAwait(false);
+        using ClipboardCopyOperation operation = _copyCoordinator.CreateOperation(ct);
+        ct = operation.Token;
 
         ViewerWindowPlatformContext platformContext = new(storageProvider, clipboard);
         using ViewerClipboardServices clipboardServices = _clipboardFactory.Create(
             platformContext);
+        await clipboardServices.Writer.ClearAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        string imagePath = await resolveImagePathAsync(ct).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
+        ct.ThrowIfCancellationRequested();
+        using Bitmap bitmap = await LoadFileAsync(imagePath, ct).ConfigureAwait(false);
+
         IViewerFilePickerService filePickerService = new AvaloniaViewerFilePickerService(
             _uiDispatcher,
             platformContext);

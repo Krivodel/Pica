@@ -18,6 +18,21 @@ public sealed class ImageViewerActionsViewModelTests
         Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     [Fact]
+    public async Task ClearClipboardAsync_WhenClipboardFails_ReportsTheErrorAndReleasesLoadingState()
+    {
+        RecordingViewerImageCommandService commands = new()
+        {
+            ClearClipboardException = new IOException("Clipboard is unavailable.")
+        };
+        using ImageViewerActionsViewModel viewModel = CreateViewModel(commands, new RecordingPlatformFileActions(), out _);
+
+        await viewModel.ClearClipboardAsync(CancellationToken.None);
+
+        viewModel.IsLoading.Should().BeFalse();
+        viewModel.HasErrorMessage.Should().BeTrue();
+    }
+
+    [Fact]
     public void Constructor_WithAvailableActions_ExposesInitialState()
     {
         RecordingViewerImageCommandService imageCommands = new();

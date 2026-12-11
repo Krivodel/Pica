@@ -50,7 +50,8 @@ internal sealed class ViewerImageCommandTestContext : IDisposable
         IStorageProvider? storageProvider = null,
         bool isFileBacked = true,
         PicaImageItem? sourceItem = null,
-        DecodedImage? decodedImage = null)
+        DecodedImage? decodedImage = null,
+        IReadOnlyList<PicaImageItem>? sourceItems = null)
     {
         Guid itemId =
             Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -59,7 +60,7 @@ internal sealed class ViewerImageCommandTestContext : IDisposable
             "image.png",
             "image.png");
         PicaViewerRequest request = new(
-            new PicaImageItem[] { item },
+            sourceItems ?? new PicaImageItem[] { item },
             item.Id);
         ImageViewerSession sessionState = new(request, true);
         ImageViewerSessionViewModel session = new(sessionState);

@@ -7,4 +7,5 @@ public sealed record PicaViewerRequest(
     string? ActionPayloadDirectory = null)
 {
     public IReadOnlyList<PicaActionDefinition> Actions { get; init; } = Actions ?? [];
+    public bool? AlwaysCopyPixels { get; init; }
 }

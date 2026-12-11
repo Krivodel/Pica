@@ -95,7 +95,8 @@ internal sealed class ImageViewerWindowInteractionComposition :
         IImagePresentationReadiness presentationReadiness,
         IUiFrameScheduler animationFrameScheduler,
         ImageViewerSettingsViewModel settings,
-        ViewerWindowPlacementProvider windowPlacementProvider)
+        ViewerWindowPlacementProvider windowPlacementProvider,
+        ClipboardCopyCoordinator copyCoordinator)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(view);
@@ -168,7 +169,8 @@ internal sealed class ImageViewerWindowInteractionComposition :
             selection,
             animationRunner,
             selectionInteraction.Cancel,
-            floatingMenus.HideOpenWithAfterAction);
+            floatingMenus.HideOpenWithAfterAction,
+            copyCoordinator);
         ViewerWindowGeometryController windowGeometry = new(
             owner,
             view);
@@ -237,6 +239,7 @@ internal sealed class ImageViewerWindowInteractionComposition :
             owner,
             settings,
             windowMode,
+            actionController,
             logger);
 
         return new ImageViewerWindowInteractionComposition(

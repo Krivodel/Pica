@@ -7,6 +7,12 @@ namespace Pica.Viewer.Tests.TestDoubles;
 
 internal sealed class NullViewerClipboardWriter : IViewerClipboardWriter
 {
+    public Task ClearAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.CompletedTask;
+    }
+
     public Task FlushAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

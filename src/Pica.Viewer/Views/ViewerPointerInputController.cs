@@ -153,6 +153,7 @@ internal sealed class ViewerPointerInputController
         _isViewerClickCandidate = isLeftButtonPressed
             && IsViewerClickPosition(position);
         _viewport.BeginPanMotion(position);
+        _chromeVisibility.HideControls();
         e.Pointer.Capture(_view.ViewerArea);
         e.Handled = true;
     }
@@ -267,6 +268,7 @@ internal sealed class ViewerPointerInputController
         if (wasPanning)
         {
             _viewport.ReleasePanMotion();
+            _chromeVisibility.Update(position);
         }
 
         if (_selection.IsSelecting)

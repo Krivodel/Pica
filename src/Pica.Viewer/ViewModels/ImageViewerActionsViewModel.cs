@@ -15,6 +15,8 @@ internal sealed partial class ImageViewerActionsViewModel :
     public bool WasSelectionSaved { get; private set; }
     public bool HasErrorMessage => !string.IsNullOrWhiteSpace(ErrorMessage);
 
+    internal bool HasCopySource => _session.SelectedItem is not null;
+
     private static readonly TimeSpan SaveIndicatorDelay =
         TimeSpan.FromMilliseconds(700d);
 
@@ -74,6 +76,11 @@ internal sealed partial class ImageViewerActionsViewModel :
         SaveSelectionCommand.Cancel();
         RevealInFolderCommand.Cancel();
         _clipboardPaste?.Dispose();
+    }
+
+    internal async Task ClearClipboardAsync(CancellationToken ct)
+    {
+        await ExecuteActionAsync(_imageCommands.ClearClipboardAsync, nameof(ClearClipboardAsync), ct);
     }
 
     internal async Task PasteFromClipboardAsync(CancellationToken ct)

@@ -14,6 +14,7 @@ internal sealed class RecordingViewerImageCommandService :
     public event EventHandler? SaveWritingStarted;
 
     internal int CopyCurrentCount { get; private set; }
+    internal int ClearClipboardCount { get; private set; }
     internal int CopySelectionCount { get; private set; }
     internal int DispatchCurrentCount { get; private set; }
     internal int DispatchSelectionCount { get; private set; }
@@ -25,6 +26,7 @@ internal sealed class RecordingViewerImageCommandService :
     internal PicaImageItem? LastItem { get; private set; }
     internal PreparedClipboardImage? LastImage { get; private set; }
     internal Exception? PrepareSelectionException { get; set; }
+    internal Exception? ClearClipboardException { get; set; }
     internal bool CompleteSelectionSave { get; set; } = true;
     internal bool BlockCopyCurrent { get; set; }
     internal bool BlockSaveCurrent { get; set; }
@@ -45,6 +47,19 @@ internal sealed class RecordingViewerImageCommandService :
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _saveSelectionCompletion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task ClearClipboardAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        if (ClearClipboardException is { } exception)
+        {
+            throw exception;
+        }
+
+        ClearClipboardCount++;
+        return Task.CompletedTask;
+    }
 
     public Task CopyCurrentAsync(CancellationToken ct)
     {

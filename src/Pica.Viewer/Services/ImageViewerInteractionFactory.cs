@@ -20,6 +20,7 @@ internal sealed class ImageViewerInteractionFactory
     private readonly FullResolutionImageLoader _fullResolutionLoader;
     private readonly ClipboardImageFormatCatalog _clipboardFormats;
     private readonly ILogger<ViewerClipboardPasteService> _pasteLogger;
+    private readonly ClipboardCopyCoordinator _copyCoordinator;
 
     public ImageViewerInteractionFactory(
         ViewerClipboardFactory clipboardFactory,
@@ -34,7 +35,8 @@ internal sealed class ImageViewerInteractionFactory
         ILogger<TemporaryImageFileStore> temporaryFileLogger,
         FullResolutionImageLoader fullResolutionLoader,
         ClipboardImageFormatCatalog clipboardFormats,
-        ILogger<ViewerClipboardPasteService> pasteLogger)
+        ILogger<ViewerClipboardPasteService> pasteLogger,
+        ClipboardCopyCoordinator copyCoordinator)
     {
         _clipboardFactory = clipboardFactory
             ?? throw new ArgumentNullException(nameof(clipboardFactory));
@@ -59,6 +61,7 @@ internal sealed class ImageViewerInteractionFactory
         _fullResolutionLoader = fullResolutionLoader ?? throw new ArgumentNullException(nameof(fullResolutionLoader));
         _clipboardFormats = clipboardFormats ?? throw new ArgumentNullException(nameof(clipboardFormats));
         _pasteLogger = pasteLogger ?? throw new ArgumentNullException(nameof(pasteLogger));
+        _copyCoordinator = copyCoordinator ?? throw new ArgumentNullException(nameof(copyCoordinator));
     }
 
     internal ImageViewerInteractionServices Create(
@@ -67,7 +70,8 @@ internal sealed class ImageViewerInteractionFactory
         IImagePresentationReadiness presentationReadiness,
         ViewerWindowPlatformContext platformContext,
         IViewerActionDispatcher actionDispatcher,
-        ImageLoadCoordinator loadCoordinator)
+        ImageLoadCoordinator loadCoordinator,
+        bool? alwaysCopyPixels = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(presentation);
@@ -83,7 +87,7 @@ internal sealed class ImageViewerInteractionFactory
 
         try
         {
-            clipboardServices = _clipboardFactory.Create(platformContext);
+            clipboardServices = _clipboardFactory.Create(platformContext, alwaysCopyPixels);
             AvaloniaViewerFilePickerService filePickerService = new(
                 _uiDispatcher,
                 platformContext);
@@ -125,7 +129,8 @@ internal sealed class ImageViewerInteractionFactory
                 openWith,
                 actionDispatcher,
                 commandService,
-                clipboardServices);
+                clipboardServices,
+                _copyCoordinator);
         }
         catch (Exception)
         {

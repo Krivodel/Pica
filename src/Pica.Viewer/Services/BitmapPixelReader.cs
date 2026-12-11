@@ -91,7 +91,7 @@ internal static class BitmapPixelReader
             framebuffer.Size.Width,
             framebuffer.Size.Height);
 
-        return new PreparedBitmapPixels(dimensions, rowBytes, pixels);
+        return new PreparedBitmapPixels(dimensions, rowBytes, pixels, framebuffer.AlphaFormat);
     }
 
     private static void CopyPixels(

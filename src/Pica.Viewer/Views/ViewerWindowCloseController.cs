@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 
 using Avalonia.Controls;
+using Avalonia.Input;
 
 using Pica.Viewer.ViewModels;
 
@@ -11,6 +12,7 @@ internal sealed class ViewerWindowCloseController
     private readonly ImageViewerWindow _window;
     private readonly ImageViewerSettingsViewModel _settings;
     private readonly ViewerWindowModeController _windowMode;
+    private readonly ImageViewerActionController _actions;
     private readonly ILogger<ImageViewerWindow> _logger;
     private bool _isSavingState;
     private bool _isClosingAfterStateSave;
@@ -19,6 +21,7 @@ internal sealed class ViewerWindowCloseController
         ImageViewerWindow window,
         ImageViewerSettingsViewModel settings,
         ViewerWindowModeController windowMode,
+        ImageViewerActionController actions,
         ILogger<ImageViewerWindow> logger)
     {
         _window = window
@@ -27,6 +30,7 @@ internal sealed class ViewerWindowCloseController
             ?? throw new ArgumentNullException(nameof(settings));
         _windowMode = windowMode
             ?? throw new ArgumentNullException(nameof(windowMode));
+        _actions = actions ?? throw new ArgumentNullException(nameof(actions));
         _logger = logger
             ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -49,6 +53,13 @@ internal sealed class ViewerWindowCloseController
         }
 
         _isSavingState = true;
+        _actions.StopAcceptingCopyRequests();
+        Task pendingCopy = _actions.PendingCopy;
+
+        if (!pendingCopy.IsCompleted)
+        {
+            _window.Hide();
+        }
 
         try
         {
@@ -67,7 +78,28 @@ internal sealed class ViewerWindowCloseController
                 "Failed to save the Pica window position before closing.");
         }
 
+        try
+        {
+            await pendingCopy;
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogDebug("Pica clipboard copy was superseded before the window closed.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to complete clipboard copying before closing the Pica viewer.");
+        }
+
         _isClosingAfterStateSave = true;
+
+        if (!_window.IsVisible
+            && _window.FocusManager.GetFocusedElement() is InputElement focusedElement
+            && !ReferenceEquals(TopLevel.GetTopLevel(focusedElement), _window))
+        {
+            _window.FocusManager.Focus(focusedElement);
+        }
+
         _window.Close();
     }
 

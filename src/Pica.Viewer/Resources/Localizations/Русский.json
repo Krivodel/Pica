@@ -21,6 +21,7 @@
       "AutoHideTitleBar": "Автоматически скрывать заголовок окна",
       "RememberWindowPlacement": "Запоминать положение и размер окна",
       "FastLoading": "Быстрая загрузка",
+      "AlwaysCopyPixels": "Всегда копировать настоящие пиксели",
       "ShowImageName": "Показывать название",
       "ShowImageFormat": "Показывать формат",
       "ShowModificationDate": "Показывать дату изменения",

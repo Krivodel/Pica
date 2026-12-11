@@ -36,6 +36,11 @@ internal sealed class ViewerImageOperations
             _clipboardImageWriter);
     }
 
+    internal async Task ClearClipboardAsync(CancellationToken ct)
+    {
+        await _clipboardImageWriter.ClearAsync(ct).ConfigureAwait(false);
+    }
+
     internal async Task CopyPreparedImageAsync(
         PreparedBitmapPixels image,
         CancellationToken ct)

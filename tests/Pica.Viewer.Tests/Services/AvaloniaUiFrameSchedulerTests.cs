@@ -24,6 +24,57 @@ public sealed class AvaloniaUiFrameSchedulerTests
     }
 
     [Fact]
+    public async Task WaitAsync_WhenWindowIsHidden_DoesNotWaitForAnInvisibleRenderFrame()
+    {
+        await DispatchAsync(async () =>
+        {
+            Window window = new();
+            using AvaloniaUiFrameScheduler scheduler = new(window);
+
+            Task wait = ((IViewerRenderFrameAwaiter)scheduler).WaitAsync(CancellationToken.None);
+
+            wait.IsCompletedSuccessfully.Should().BeTrue();
+            scheduler.HasPendingFrames.Should().BeFalse();
+            await wait;
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WaitAsync_WhenWindowIsHiddenOrDisposedDuringLoading_ReleasesTheRenderBarrier(bool dispose)
+    {
+        await DispatchAsync(async () =>
+        {
+            Window window = new();
+            using AvaloniaUiFrameScheduler scheduler = new(window);
+
+            try
+            {
+                window.Show();
+                Task wait = ((IViewerRenderFrameAwaiter)scheduler).WaitAsync(CancellationToken.None);
+
+                if (dispose)
+                {
+                    scheduler.Dispose();
+                }
+                else
+                {
+                    window.Hide();
+                }
+
+                await wait.WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+
+                wait.IsCompletedSuccessfully.Should().BeTrue();
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public async Task RequestAnimationFrame_WhenWindowIsVisible_InvokesCallback()
     {
         await DispatchAsync(async () =>

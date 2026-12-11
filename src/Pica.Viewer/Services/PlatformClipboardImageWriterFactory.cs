@@ -1,22 +1,38 @@
 namespace Pica.Viewer.Services;
 
-internal static class PlatformClipboardImageWriterFactory
+internal sealed class PlatformClipboardImageWriterFactory : IPlatformClipboardImageWriterFactory
 {
-    public static IPlatformClipboardImageWriter Create(
-        AvaloniaClipboardDataWriter clipboardDataWriter,
+    private readonly ClipboardImagePreparer _imagePreparer;
+    private readonly ClipboardImageCopyPolicy _copyPolicy;
+    private readonly ClipboardCopyCoordinator _copyCoordinator;
+
+    public PlatformClipboardImageWriterFactory(
         ClipboardImagePreparer imagePreparer,
-        ViewerWindowPlatformContext platformContext)
+        ClipboardImageCopyPolicy copyPolicy,
+        ClipboardCopyCoordinator copyCoordinator)
+    {
+        _imagePreparer = imagePreparer ?? throw new ArgumentNullException(nameof(imagePreparer));
+        _copyPolicy = copyPolicy ?? throw new ArgumentNullException(nameof(copyPolicy));
+        _copyCoordinator = copyCoordinator ?? throw new ArgumentNullException(nameof(copyCoordinator));
+    }
+
+    public IPlatformClipboardImageWriter Create(
+        AvaloniaClipboardDataWriter clipboardDataWriter,
+        ViewerWindowPlatformContext platformContext,
+        bool? alwaysCopyPixels)
     {
         ArgumentNullException.ThrowIfNull(clipboardDataWriter);
-        ArgumentNullException.ThrowIfNull(imagePreparer);
         ArgumentNullException.ThrowIfNull(platformContext);
 
         if (OperatingSystem.IsWindows())
         {
             return new WindowsPlatformClipboardImageWriter(
                 clipboardDataWriter,
-                imagePreparer,
-                platformContext);
+                _imagePreparer,
+                platformContext,
+                _copyPolicy,
+                _copyCoordinator,
+                alwaysCopyPixels);
         }
 
         string pngFormat = OperatingSystem.IsMacOS()

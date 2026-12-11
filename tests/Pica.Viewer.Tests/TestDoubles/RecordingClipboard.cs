@@ -10,6 +10,7 @@ internal sealed class RecordingClipboard
     internal IClipboard Clipboard { get; }
     internal bool? SetDataHasUiThreadAccess { get; private set; }
     internal IAsyncDataTransfer? Data { get; set; }
+    internal int ClearCount { get; set; }
 
     internal RecordingClipboard()
     {

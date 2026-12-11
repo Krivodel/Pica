@@ -1,6 +1,7 @@
 using System.ComponentModel;
 
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 
 using Pica.Protocol;
 using Pica.Viewer.Services;
@@ -12,6 +13,7 @@ internal sealed class ImageViewerActionController : IDisposable
 {
     internal bool IsRunning => _actionGate.IsRunning;
     internal bool IsSaving => _owner.IsSaving;
+    internal Task PendingCopy => Task.WhenAll(_pendingCopies.ToArray());
 
     private const double CopyFeedbackOpacity = 0.44d;
     private const double CopyFeedbackFadeInDurationSeconds = 0.1d;
@@ -36,9 +38,12 @@ internal sealed class ImageViewerActionController : IDisposable
     private readonly Action _cancelSelection;
     private readonly Action<OpenWithTarget> _hideOpenWithAfterAction;
     private readonly ViewerNotificationPresenter _notifications;
+    private readonly ClipboardCopyCoordinator _copyCoordinator;
+    private readonly HashSet<Task> _pendingCopies = [];
     private long _copyFeedbackAnimationId;
     private long _saveStatusAnimationId;
     private bool _isDisposed;
+    private bool _isClosing;
 
     internal ImageViewerActionController(
         ImageViewerWindow owner,
@@ -50,7 +55,8 @@ internal sealed class ImageViewerActionController : IDisposable
         ImageSelectionController selection,
         ViewerFrameAnimationRunner animationRunner,
         Action cancelSelection,
-        Action<OpenWithTarget> hideOpenWithAfterAction)
+        Action<OpenWithTarget> hideOpenWithAfterAction,
+        ClipboardCopyCoordinator copyCoordinator)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _actionGate = new ViewerActionGate(owner);
@@ -70,6 +76,7 @@ internal sealed class ImageViewerActionController : IDisposable
             ?? throw new ArgumentNullException(nameof(cancelSelection));
         _hideOpenWithAfterAction = hideOpenWithAfterAction
             ?? throw new ArgumentNullException(nameof(hideOpenWithAfterAction));
+        _copyCoordinator = copyCoordinator ?? throw new ArgumentNullException(nameof(copyCoordinator));
         _actions.PropertyChanged += OnActionsPropertyChanged;
         _notifications = new ViewerNotificationPresenter(owner);
     }
@@ -90,7 +97,17 @@ internal sealed class ImageViewerActionController : IDisposable
 
     internal async Task CopyCurrentAsync(CancellationToken ct)
     {
-        await _actionGate.RunAsync(CopyCurrentCoreAsync, ct);
+        if (!_actions.HasCopySource)
+        {
+            return;
+        }
+
+        await RunCopyAsync(CopyCurrentCoreAsync, ct);
+    }
+
+    internal void StopAcceptingCopyRequests()
+    {
+        _isClosing = true;
     }
 
     internal async Task PasteFromClipboardAsync(CancellationToken ct)
@@ -106,7 +123,11 @@ internal sealed class ImageViewerActionController : IDisposable
     internal async Task CopyCurrentWithFeedbackAsync(CancellationToken ct)
     {
         await CopyCurrentAsync(ct);
-        await ShowCopyFeedbackAsync();
+
+        if (!_isDisposed && !_isClosing)
+        {
+            await ShowCopyFeedbackAsync();
+        }
     }
 
     internal async Task DispatchCurrentAsync(
@@ -139,7 +160,7 @@ internal sealed class ImageViewerActionController : IDisposable
 
     internal async Task CopySelectionAndCloseAsync(CancellationToken ct)
     {
-        await _actionGate.RunAsync(
+        await RunCopyAsync(
             async operationCt =>
             {
                 await CopySelectionAsync(operationCt);
@@ -250,12 +271,56 @@ internal sealed class ImageViewerActionController : IDisposable
     private async Task CopyCurrentCoreAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await _actions.CopyCurrentCommand.ExecuteAsync(null);
+        Task copy = _actions.CopyCurrentCommand.ExecuteAsync(null);
+        using CancellationTokenRegistration cancellation = ct.Register(_actions.CopyCurrentCommand.Cancel);
+        await copy;
+    }
+
+    private async Task RunCopyAsync(Func<CancellationToken, Task> operation, CancellationToken ct)
+    {
+        if (_isDisposed || _isClosing || _actionGate.IsRunning)
+        {
+            return;
+        }
+
+        using ClipboardCopyOperation copyOperation = _copyCoordinator.CreateOperation(ct);
+        Task copy = operation(copyOperation.Token);
+        _pendingCopies.Add(copy);
+
+        try
+        {
+            await copy;
+        }
+        catch (OperationCanceledException) when (copyOperation.Token.IsCancellationRequested)
+        {
+            return;
+        }
+        finally
+        {
+            _pendingCopies.Remove(copy);
+        }
     }
 
     private async Task CopySelectionAsync(CancellationToken ct)
     {
-        if (!await WaitForCurrentImagePresentationAsync(ct))
+        if (!_selection.IsActive)
+        {
+            return;
+        }
+
+        Avalonia.PixelRect selectedRect = _selection.PixelRect;
+        Bitmap? selectedBitmap = _imagePresentation.DisplayedBitmap;
+        await _actions.ClearClipboardAsync(ct);
+        ct.ThrowIfCancellationRequested();
+
+        if (_actions.HasErrorMessage)
+        {
+            return;
+        }
+
+        if (!await WaitForCurrentImagePresentationAsync(ct)
+            || !_selection.IsActive || _selection.PixelRect != selectedRect
+            || !ReferenceEquals(_imagePresentation.DisplayedBitmap, selectedBitmap))
         {
             return;
         }
@@ -268,7 +333,9 @@ internal sealed class ImageViewerActionController : IDisposable
             return;
         }
 
-        await _actions.CopySelectionCommand.ExecuteAsync(image);
+        Task copy = _actions.CopySelectionCommand.ExecuteAsync(image);
+        using CancellationTokenRegistration cancellation = ct.Register(_actions.CopySelectionCommand.Cancel);
+        await copy;
     }
 
     private async Task SaveCurrentCoreAsync(CancellationToken ct)

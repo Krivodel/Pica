@@ -54,6 +54,12 @@ internal sealed class ViewerChromeVisibilityController
         Rect viewportRect = new(viewport);
         UpdateImageInformationPanelWidthLimit(viewport);
 
+        if (_viewport.IsPanning)
+        {
+            HideControls();
+            return;
+        }
+
         if (_view.ContentNavigationPanel
             .IsTimelineInteractionActive)
         {
@@ -105,7 +111,7 @@ internal sealed class ViewerChromeVisibilityController
 
     internal void HideControls()
     {
-        if (_view.ContentNavigationPanel
+        if (!_viewport.IsPanning && _view.ContentNavigationPanel
             .IsTimelineInteractionActive)
         {
             ShowBottomControls();

@@ -9,6 +9,7 @@ public sealed class ImageViewerState
     public int ZoomSpeed { get; set; } = ViewerSettingsDefaults.ZoomSpeed;
     public bool ExpandOnDoubleClick { get; set; } = ViewerSettingsDefaults.ExpandOnDoubleClick;
     public bool IsFastLoadingEnabled { get; set; } = ViewerSettingsDefaults.FastLoadingEnabled;
+    public bool AlwaysCopyPixels { get; set; } = ViewerSettingsDefaults.AlwaysCopyPixels;
     public bool AllowFreeZoomOut { get; set; } = ViewerSettingsDefaults.AllowFreeZoomOut;
     public bool IsPanningInertiaEnabled { get; set; } = ViewerSettingsDefaults.PanningInertiaEnabled;
     public bool PreserveZoomAndPositionOnNavigation { get; set; } =

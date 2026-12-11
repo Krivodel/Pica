@@ -106,7 +106,8 @@ internal sealed class ImageViewerWindowComposer
                 presentationServices.Readiness,
                 platformContext,
                 actionDispatcher,
-                presentationServices.LoadCoordinator);
+                presentationServices.LoadCoordinator,
+                request.AlwaysCopyPixels);
             return new ImageViewerWindowComposition(
                 window,
                 frameScheduler,

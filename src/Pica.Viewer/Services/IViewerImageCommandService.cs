@@ -11,6 +11,8 @@ internal interface IViewerImageCommandService
     event EventHandler? PreparedSelectionSaved;
     event EventHandler? SaveWritingStarted;
 
+    Task ClearClipboardAsync(CancellationToken ct);
+
     Task CopyCurrentAsync(CancellationToken ct);
 
     Task CopyPreparedImageAsync(

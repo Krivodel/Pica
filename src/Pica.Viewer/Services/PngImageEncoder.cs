@@ -22,6 +22,16 @@ internal sealed class PngImageEncoder
         return await Task.Run(() => Encode(bitmap, ct), ct).ConfigureAwait(false);
     }
 
+    internal static Task<byte[]> EncodePixelsAsync(PreparedBitmapPixels bitmap, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        ct.ThrowIfCancellationRequested();
+
+        return bitmap is PreparedClipboardImage encodedImage
+            ? Task.FromResult(encodedImage.PngContent)
+            : Task.Run(() => EncodePixels(bitmap, ct), ct);
+    }
+
     internal static byte[] EncodePixels(
         PreparedBitmapPixels bitmap,
         CancellationToken ct)
@@ -36,7 +46,7 @@ internal sealed class PngImageEncoder
                     bitmap.Dimensions.Width,
                     bitmap.Dimensions.Height),
                 PixelFormat.Bgra8888,
-                AlphaFormat.Premul,
+                bitmap.AlphaFormat,
                 pixelsHandle.AddrOfPinnedObject(),
                 bitmap.RowBytes,
                 ct);

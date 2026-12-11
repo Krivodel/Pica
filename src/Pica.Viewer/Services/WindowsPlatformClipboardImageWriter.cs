@@ -13,39 +13,40 @@ internal sealed class WindowsPlatformClipboardImageWriter : IPlatformClipboardIm
     private readonly AvaloniaClipboardDataWriter _clipboardDataWriter;
     private readonly ClipboardImagePreparer _imagePreparer;
     private readonly ViewerWindowPlatformContext _platformContext;
+    private readonly ClipboardImageCopyPolicy _copyPolicy;
+    private readonly bool? _alwaysCopyPixels;
+    private readonly ClipboardCopyCoordinator _copyCoordinator;
 
     public WindowsPlatformClipboardImageWriter(
         AvaloniaClipboardDataWriter clipboardDataWriter,
         ClipboardImagePreparer imagePreparer,
-        ViewerWindowPlatformContext platformContext)
+        ViewerWindowPlatformContext platformContext,
+        ClipboardImageCopyPolicy copyPolicy,
+        ClipboardCopyCoordinator copyCoordinator,
+        bool? alwaysCopyPixels)
     {
         _clipboardDataWriter = clipboardDataWriter
             ?? throw new ArgumentNullException(nameof(clipboardDataWriter));
         _imagePreparer = imagePreparer
             ?? throw new ArgumentNullException(nameof(imagePreparer));
         _platformContext = platformContext ?? throw new ArgumentNullException(nameof(platformContext));
+        _copyPolicy = copyPolicy ?? throw new ArgumentNullException(nameof(copyPolicy));
+        _copyCoordinator = copyCoordinator ?? throw new ArgumentNullException(nameof(copyCoordinator));
+        _alwaysCopyPixels = alwaysCopyPixels;
+    }
+
+    public async Task ClearAsync(CancellationToken ct)
+    {
+        ClipboardCopyStamp? stamp = _copyCoordinator.GetActiveStamp();
+        await WriteClipboardAsync(null, stamp, ct).ConfigureAwait(false);
     }
 
     public async Task SetImageAsync(PreparedBitmapPixels image, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(image);
-        byte[] dibContent = WindowsDibV5Builder.Build(image);
-
-        await WriteClipboardAsync(
-            () =>
-            {
-                WindowsClipboardAccess.SetBytes(WindowsClipboardAccess.DibV5Format, dibContent);
-                if (image is PreparedClipboardImage encodedImage)
-                {
-                    WindowsClipboardAccess.SetBytes(
-                        WindowsClipboardAccess.RegisterFormat(PicaClipboardFormats.WindowsPng),
-                        encodedImage.PngContent);
-                    WindowsClipboardAccess.SetBytes(
-                        WindowsClipboardAccess.RegisterFormat(PicaClipboardFormats.PngMime),
-                        encodedImage.PngContent);
-                }
-            },
-            ct).ConfigureAwait(false);
+        ClipboardImageCopyMode mode = await _copyPolicy.GetModeAsync(_alwaysCopyPixels, ct).ConfigureAwait(false);
+        ClipboardCopyStamp? stamp = _copyCoordinator.GetActiveStamp();
+        await WriteImageAsync(image, null, mode, stamp, ct).ConfigureAwait(false);
     }
 
     public async Task SetFileWithImageAsync(
@@ -64,41 +65,29 @@ internal sealed class WindowsPlatformClipboardImageWriter : IPlatformClipboardIm
             return;
         }
 
+        ClipboardImageCopyMode mode = await _copyPolicy.GetModeAsync(_alwaysCopyPixels, ct).ConfigureAwait(false);
+        ClipboardCopyStamp? stamp = _copyCoordinator.GetActiveStamp();
         PreparedBitmapPixels preparedBitmap = await _imagePreparer
-            .PrepareBitmapAsync(bitmap, ct)
+            .PrepareBitmapAsync(bitmap, mode, ct)
             .ConfigureAwait(false);
-        byte[] dibContent = WindowsDibV5Builder.Build(preparedBitmap);
-        byte[] fileDropContent = WindowsDropFilesBuilder.Build(filePath);
-        byte[] preferredDropEffect = CreatePreferredDropEffect();
-
-        await WriteClipboardAsync(
-            () =>
-            {
-                WindowsClipboardAccess.SetBytes(WindowsClipboardAccess.DibV5Format, dibContent);
-                WindowsClipboardAccess.SetBytes(WindowsClipboardAccess.FileDropFormat, fileDropContent);
-                WindowsClipboardAccess.SetBytes(
-                    WindowsClipboardAccess.RegisterFormat(PreferredDropEffectClipboardFormat),
-                    preferredDropEffect);
-            },
-            ct).ConfigureAwait(false);
+        await WriteImageAsync(preparedBitmap, filePath, mode, stamp, ct).ConfigureAwait(false);
     }
 
-    private async Task WriteClipboardAsync(
-        Action writeContent,
-        CancellationToken ct)
+    internal static async Task<(byte[]? Png, byte[]? Dib, byte[] DibV5)> PrepareContentAsync(
+        PreparedBitmapPixels image, ClipboardImageCopyMode mode, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(writeContent);
+        ArgumentNullException.ThrowIfNull(image);
 
-        await _clipboardDataWriter.ReleasePendingDataAsync(ct).ConfigureAwait(false);
-        nint owner = await _platformContext.GetWindowHandleAsync(ct).ConfigureAwait(false);
+        if (mode == ClipboardImageCopyMode.Legacy)
+        {
+            byte[] legacyDib = await Task.Run(() => WindowsDibBuilder.BuildLegacyV5(image), ct).ConfigureAwait(false);
+            return (image is PreparedClipboardImage encodedImage ? encodedImage.PngContent : null, null, legacyDib);
+        }
 
-        await WindowsClipboardAccess.UseAsync(
-            owner,
-            () =>
-            {
-                WindowsClipboardAccess.Clear();
-                writeContent();
-            }, ct).ConfigureAwait(false);
+        byte[] pngContent = await PngImageEncoder.EncodePixelsAsync(image, ct).ConfigureAwait(false);
+        (byte[] dibContent, byte[] dibV5Content) = await Task.Run(
+            () => (WindowsDibBuilder.Build(image), WindowsDibBuilder.BuildV5(image)), ct).ConfigureAwait(false);
+        return (pngContent, dibContent, dibV5Content);
     }
 
     private static byte[] CreatePreferredDropEffect()
@@ -107,5 +96,65 @@ internal sealed class WindowsPlatformClipboardImageWriter : IPlatformClipboardIm
         BinaryPrimitives.WriteUInt32LittleEndian(content, CopyDropEffect);
 
         return content;
+    }
+
+    private async Task WriteImageAsync(PreparedBitmapPixels image, string? filePath,
+        ClipboardImageCopyMode mode, ClipboardCopyStamp? stamp, CancellationToken ct)
+    {
+        (byte[]? pngContent, byte[]? dibContent, byte[] dibV5Content) =
+            await PrepareContentAsync(image, mode, ct).ConfigureAwait(false);
+
+        await WriteClipboardAsync(
+            () =>
+            {
+                if (mode == ClipboardImageCopyMode.Legacy)
+                {
+                    WindowsClipboardAccess.SetBytes(WindowsClipboardAccess.DibV5Format, dibV5Content);
+                }
+
+                if (pngContent is not null)
+                {
+                    WindowsClipboardAccess.SetBytes(
+                        WindowsClipboardAccess.RegisterFormat(PicaClipboardFormats.WindowsPng), pngContent);
+                    WindowsClipboardAccess.SetBytes(
+                        WindowsClipboardAccess.RegisterFormat(PicaClipboardFormats.PngMime), pngContent);
+                }
+
+                if (dibContent is not null)
+                {
+                    WindowsClipboardAccess.SetBytes(WindowsClipboardAccess.DibFormat, dibContent);
+                    WindowsClipboardAccess.SetBytes(WindowsClipboardAccess.DibV5Format, dibV5Content);
+                }
+
+                if (filePath is not null)
+                {
+                    WindowsClipboardAccess.SetBytes(WindowsClipboardAccess.FileDropFormat, WindowsDropFilesBuilder.Build(filePath));
+                    WindowsClipboardAccess.SetBytes(
+                        WindowsClipboardAccess.RegisterFormat(PreferredDropEffectClipboardFormat), CreatePreferredDropEffect());
+                }
+            },
+            stamp, ct).ConfigureAwait(false);
+    }
+
+    private async Task WriteClipboardAsync(
+        Action? writeContent,
+        ClipboardCopyStamp? stamp,
+        CancellationToken ct)
+    {
+        await _clipboardDataWriter.ReleasePendingDataAsync(ct).ConfigureAwait(false);
+        nint owner = await _platformContext.GetWindowHandleAsync(ct).ConfigureAwait(false);
+
+        await Task.Run(
+            () => WindowsClipboardAccess.UseAsync(
+                owner,
+                () =>
+                {
+                    _copyCoordinator.PublishIfCurrent(stamp, () =>
+                    {
+                        WindowsClipboardAccess.Clear();
+                        writeContent?.Invoke();
+                    }, ct);
+                }, ct),
+            ct).ConfigureAwait(false);
     }
 }

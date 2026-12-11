@@ -25,6 +25,24 @@ internal sealed class AvaloniaClipboardDataWriter : IDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    public async Task ClearAsync(CancellationToken ct)
+    {
+        IClipboard? clipboard = await _platformContext.GetClipboardAsync(ct).ConfigureAwait(false);
+
+        if (clipboard is null)
+        {
+            return;
+        }
+
+        Task clear = await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            await ReleasePendingDataOnUiThreadAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            await clipboard.ClearAsync();
+        }, DispatcherPriority.Normal, ct);
+        await clear.ConfigureAwait(false);
+    }
+
     public async Task SetFileAsync(IStorageFile file, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(file);

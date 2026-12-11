@@ -22,4 +22,7 @@
                      Color="{StaticResource ViewerToolButtonColor}" />
     <SolidColorBrush x:Key="ViewerTransparentBrush"
                      Color="{StaticResource ViewerTransparentColor}" />
+    <SolidColorBrush x:Key="ViewerWindowButtonPointerOverBrush"
+                     Color="{StaticResource ViewerMenuForegroundColor}"
+                     Opacity="0.18" />
 </ResourceDictionary>
